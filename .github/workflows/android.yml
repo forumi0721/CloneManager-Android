@@ -152,6 +152,7 @@ jobs:
             echo "signing/release-keystore.jks.pw must contain labeled Store password, Key password, and Key alias lines." >&2
             exit 1
           fi
+          printf '::add-mask::%s\n' "$KEY_STORE_PASSWORD" "$KEY_PASSWORD" "$KEY_ALIAS"
           {
             echo "KEY_STORE_PASSWORD=$KEY_STORE_PASSWORD"
             echo "KEY_PASSWORD=$KEY_PASSWORD"
