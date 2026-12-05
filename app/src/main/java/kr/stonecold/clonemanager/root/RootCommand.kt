@@ -3,6 +3,7 @@ package kr.stonecold.clonemanager.root
 import java.io.File
 
 sealed interface RootCommand {
+    data class RestartLauncher(val userId: Int, val packageName: String) : RootCommand
     data object Check : RootCommand
     data object ListUsers : RootCommand
     data object CurrentUser : RootCommand
@@ -36,6 +37,7 @@ sealed interface RootCommand {
 }
 
 internal fun RootCommand.toShell(): String = when (this) {
+    is RootCommand.RestartLauncher -> "am force-stop --user ${validUser(userId)} ${validPackage(packageName)}"
     RootCommand.Check -> "id -u"
     RootCommand.ListUsers -> "cmd user list -v"
     RootCommand.CurrentUser -> "am get-current-user"

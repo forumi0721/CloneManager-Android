@@ -3,10 +3,20 @@ package kr.stonecold.clonemanager.ui
 import android.content.pm.PackageManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -134,6 +144,7 @@ private fun ScreenColumn(content: androidx.compose.foundation.lazy.LazyListScope
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel, openApps: () -> Unit, confirm: (Confirmation) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -143,6 +154,10 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("사용자", style = MaterialTheme.typography.headlineMedium)
                 Text("소유자와 CLONE 프로필을 관리합니다.", style = MaterialTheme.typography.bodyMedium)
+                state.badgeLauncher?.let { launcher ->
+                    Text("${launcher.label} 배지 색상 설정 사용 중", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 배지 색상을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("배지 색상 적용") }
+                }
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text(if (state.loading) "확인 중" else "새로고침") }
@@ -155,6 +170,30 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${profile.name} · ${profile.id}", style = MaterialTheme.typography.titleMedium)
                     Text("${profile.type} · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
+                    if (profile.isClone && state.badgeLauncher != null) {
+                        var showColors by remember(profile.id) { mutableStateOf(false) }
+                        TextButton(onClick = { showColors = !showColors }, enabled = enabled) { Text("배지 색상: ${if (profile.id in state.badgeColors) "사용자 지정" else "기본"}") }
+                        if (showColors) {
+                            val choices = listOf(
+                                "빨강" to 0xffc62828.toInt(), "분홍" to 0xffad1457.toInt(),
+                                "보라" to 0xff7542a8.toInt(), "남색" to 0xff3949ab.toInt(),
+                                "파랑" to 0xff1976d2.toInt(), "청록" to 0xff007c91.toInt(),
+                                "초록" to 0xff008577.toInt(), "연두" to 0xff558b2f.toInt(),
+                                "주황" to 0xffb45a00.toInt(), "갈색" to 0xff795548.toInt(),
+                                "회색" to 0xff546e7a.toInt(),
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { model.setBadgeColor(profile.id, null); showColors = false }) { Text(if (profile.id !in state.badgeColors) "✓ 기본" else "기본") }
+                                choices.forEach { (label, color) ->
+                                    IconButton(onClick = { model.setBadgeColor(profile.id, color); showColors = false }, modifier = Modifier.semantics { contentDescription = "$label 배지 색상${if (state.badgeColors[profile.id] == color) ", 선택됨" else ""}" }) {
+                                        Box(Modifier.size(32.dp).background(Color(color), CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape), contentAlignment = Alignment.Center) {
+                                            if (state.badgeColors[profile.id] == color) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (profile.isClone) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.select(profile.id); openApps() }, enabled = enabled) { Text("앱 관리") }
                         if (profile.id !in state.managed) {

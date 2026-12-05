@@ -1,0 +1,19 @@
+package kr.stonecold.clonemanager.badge
+
+import android.content.Context
+
+class BadgeStore(context: Context) {
+    private val prefs = context.getSharedPreferences("badge_colors", Context.MODE_PRIVATE)
+    fun get(id: Int, serial: Long): Int? {
+        val value = prefs.getString(id.toString(), null)?.split(':') ?: return null
+        if (value.size != 2) return null
+        val storedSerial = value[0].toLongOrNull() ?: return null
+        val color = value[1].toIntOrNull() ?: return null
+        return BadgeChoice(id, storedSerial, color).colorFor(id, serial)
+    }
+    fun set(id: Int, serial: Long, color: Int?) {
+        val edit = prefs.edit()
+        if (color == null) edit.remove(id.toString()) else edit.putString(id.toString(), "$serial:$color")
+        check(edit.commit()) { "색상을 저장하지 못했습니다." }
+    }
+}

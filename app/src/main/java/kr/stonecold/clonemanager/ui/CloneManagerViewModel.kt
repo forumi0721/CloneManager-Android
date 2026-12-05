@@ -1,6 +1,11 @@
 package kr.stonecold.clonemanager.ui
 
 import android.app.Application
+import kr.stonecold.clonemanager.badge.BadgeStore
+import kr.stonecold.clonemanager.badge.BadgeLauncher
+import kr.stonecold.clonemanager.badge.XposedStatus
+import kr.stonecold.clonemanager.badge.availableBadgeLauncher
+import kr.stonecold.clonemanager.profiles.ProfileIdentity
 import android.content.pm.PackageManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -58,6 +63,8 @@ data class CloneManagerUiState(
     val bulkProgress: BulkProgress? = null,
     val rootStatus: String = "확인 전",
     val profiles: List<Profile> = emptyList(),
+    val badgeColors: Map<Int, Int> = emptyMap(),
+    val badgeLauncher: BadgeLauncher? = null,
     val managed: Set<Int> = emptySet(),
     val selectedId: Int? = null,
     val ownerApps: List<AppEntry> = emptyList(),
@@ -80,6 +87,17 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     private val mutableState = MutableStateFlow(CloneManagerUiState())
     val state: StateFlow<CloneManagerUiState> = mutableState.asStateFlow()
     private var ownerId: Int? = null
+    private var profileIdentities: Map<Int, ProfileIdentity> = emptyMap()
+    private val badgeStore = BadgeStore(application)
+    private var currentHome: String? = null
+
+    init {
+        viewModelScope.launch {
+            XposedStatus.scope.collect { scope ->
+                mutableState.value = mutableState.value.copy(badgeLauncher = availableBadgeLauncher(currentHome, scope))
+            }
+        }
+    }
 
     private fun operation(block: suspend () -> Unit) {
         if (mutableState.value.loading) return
@@ -92,14 +110,18 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     private suspend fun reload() {
+        withContext(Dispatchers.IO) { XposedStatus.refresh() }
         val check = root.run(RootCommand.Check)
         check(check.exitCode == 0 && check.output.trim() == "0") { check.error.ifBlank { check.output.ifBlank { "root 권한이 없거나 거부되었습니다. (종료 코드 ${check.exitCode})" } } }
         val profiles = repository.list()
         val owner = repository.currentUser()
         check(profiles.any { it.id == owner && it.type.startsWith("full.") }) { "현재 사용자가 프로필을 만들 수 있는 기본 사용자인지 확인할 수 없습니다." }
         ownerId = owner
+        currentHome = try { repository.activeHome(owner) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         val dump = repository.userDump()
         val identities = parseProfileIdentities(dump)
+        profileIdentities = identities.associateBy { it.id }
+        val badgeColors = withContext(Dispatchers.IO) { identities.mapNotNull { identity -> badgeStore.get(identity.id, identity.serial)?.let { identity.id to it } }.toMap() }
         val cloneLimit = cloneLimitFromDump(dump)
         val managed = repository.managedIds(identities)
         val max = root.run(RootCommand.MaxUsers).output.substringAfterLast(':').trim().toIntOrNull()
@@ -116,7 +138,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
-        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, managed = managed,
+        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status())
@@ -144,6 +166,20 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
         return apps to disabled
+    }
+
+    fun setBadgeColor(id: Int, color: Int?) = operation {
+        val identities = parseProfileIdentities(repository.userDump())
+        val current = identities.firstOrNull { it.id == id && it.type == "android.os.usertype.profile.CLONE" }
+        check(current != null && current == profileIdentities[id]) { "프로필이 변경되었습니다. 새로고침 후 다시 시도하세요." }
+        withContext(Dispatchers.IO) { badgeStore.set(id, current.serial, color) }
+        mutableState.value = mutableState.value.copy(badgeColors = if (color == null) mutableState.value.badgeColors - id else mutableState.value.badgeColors + (id to color), message = "색상을 저장했습니다. 런처를 다시 시작하면 적용됩니다.")
+    }
+
+    fun refreshLauncher() = operation {
+        val result = root.run(RootCommand.RestartLauncher(ownerId ?: error("기본 사용자를 확인할 수 없습니다."), mutableState.value.badgeLauncher?.packageName ?: error("지원하는 런처가 아닙니다.")))
+        check(result.exitCode == 0) { result.error.ifBlank { "런처를 다시 시작하지 못했습니다." } }
+        mutableState.value = mutableState.value.copy(message = "런처를 다시 시작했습니다.")
     }
 
     fun refresh() = operation { reload() }
