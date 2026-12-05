@@ -20,6 +20,7 @@ val computedVersionCode = appVersionParts[0] * 1_000_000 + appVersionParts[1] * 
 android {
     sourceSets.getByName("main").kotlin.directories.add(if (publicBuild) "src/public/java" else "src/private/java")
     if (publicBuild) sourceSets.getByName("main").assets.directories.add("src/public/assets")
+    else sourceSets.getByName("test").kotlin.directories.add("src/privateTest/java")
     namespace = "kr.stonecold.clonemanager"
     compileSdk {
         version = release(37) {
