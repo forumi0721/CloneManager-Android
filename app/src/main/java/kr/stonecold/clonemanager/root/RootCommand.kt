@@ -86,7 +86,7 @@ private fun validProfile(userId: Int): Int {
 }
 
 private fun validName(name: String): String {
-    require(name.length in 1..40 && name.matches(Regex("[\\p{L}\\p{N} _.-]+"))) { "Invalid profile name" }
+    require(name.length <= 40 && (name.isEmpty() || name.matches(Regex("[\\p{L}\\p{N} _.-]+")))) { "Invalid profile name" }
     return name
 }
 

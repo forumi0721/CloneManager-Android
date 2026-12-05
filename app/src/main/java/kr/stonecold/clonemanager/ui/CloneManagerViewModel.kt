@@ -45,10 +45,16 @@ data class BulkProgress(
     )
 }
 
-private val corePackages = setOf("com.google.android.cellbroadcastreceiver", "com.android.cellbroadcastreceiver", "android", "com.android.settings", "com.android.systemui", "com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.inputmethod.latin")
+private val corePackages = setOf("com.google.android.cellbroadcastreceiver", "com.android.cellbroadcastreceiver", "android", "com.android.systemui", "com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.inputmethod.latin")
+
+private const val CLONE_MANAGER_PACKAGE = "kr.stonecold.clonemanager"
+private const val SETTINGS_PACKAGE = "com.android.settings"
+fun cloneDefaultDisableCandidates(installed: Set<String>): List<String> =
+    listOf(SETTINGS_PACKAGE, CLONE_MANAGER_PACKAGE).filter { it in installed }
 
 fun protectedSystemApp(name: String, uid: Int, persistent: Boolean, activeHome: String?, activeInput: String?): Boolean =
-    name in corePackages || name == activeHome || name == activeInput || uid % 100000 == 1000 || persistent
+    if (name == SETTINGS_PACKAGE || name == CLONE_MANAGER_PACKAGE) false
+    else name in corePackages || name == activeHome || name == activeInput || uid % 100000 == 1000 || persistent
 
 fun bulkDisableCandidates(apps: List<AppEntry>, disabled: Set<String>): List<AppEntry> =
     apps.filter { !it.protected && it.packageName !in disabled }
@@ -153,15 +159,21 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val homePackages = if (activeHome == null) repository.profileActivities(id, home = true) else emptySet()
         val keyboards = if (activeInput == null) repository.profileKeyboards(id) else emptySet()
         val disabled = repository.disabledPackages(id)
+        val installed = repository.packages(id).toSet()
+        val candidates = launchers + cloneDefaultDisableCandidates(installed)
         val apps = withContext(Dispatchers.IO) {
             val pm = getApplication<Application>().packageManager
-            launchers.mapNotNull { name ->
+            candidates.mapNotNull { name ->
+                if (name == CLONE_MANAGER_PACKAGE) {
+                    val app = getApplication<Application>().applicationInfo
+                    return@mapNotNull AppEntry(name, app.loadLabel(pm).toString(), false, app.sourceDir)
+                }
                 val detail = details[name] ?: return@mapNotNull null
                 val archive = pm.getPackageArchiveInfo(detail.apkPath, PackageManager.PackageInfoFlags.of(0))
                 val appInfo = archive?.applicationInfo?.apply { sourceDir = detail.apkPath; publicSourceDir = detail.apkPath }
                 val label = appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: name
-                val protected = name in homePackages || name in keyboards || appInfo == null ||
-                    protectedSystemApp(name, detail.uid, appInfo.flags and android.content.pm.ApplicationInfo.FLAG_PERSISTENT != 0, activeHome, activeInput)
+                val protected = name !in setOf(SETTINGS_PACKAGE, CLONE_MANAGER_PACKAGE) && (name in homePackages || name in keyboards || appInfo == null ||
+                    protectedSystemApp(name, detail.uid, appInfo.flags and android.content.pm.ApplicationInfo.FLAG_PERSISTENT != 0, activeHome, activeInput))
                 AppEntry(name, label, protected, detail.apkPath)
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
@@ -191,8 +203,21 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val owner = ownerId ?: error("먼저 사용자를 확인하세요.")
         val created = repository.create(owner, name)
         mutableState.value = mutableState.value.copy(selectedId = created.id)
+        val failures = mutableListOf<String>()
+        try {
+            val installed = repository.packages(created.id).toSet()
+            for (pkg in cloneDefaultDisableCandidates(installed)) {
+                try { repository.setPackageEnabled(created.id, pkg, false) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failures.add("$pkg 비활성화: ${e.message}") }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { failures.add("사전 설치 앱 확인: ${e.message}") }
+        try { repository.start(created.id) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { failures.add("사용자 시작: ${e.message}") }
         reload()
-        mutableState.value = mutableState.value.copy(message = "사용자 ${created.id}을 만들었습니다.")
+        mutableState.value = mutableState.value.copy(message = "사용자 ${created.id}을 만들었습니다.", error = failures.takeIf { it.isNotEmpty() }?.joinToString("\n"))
     }
     fun import(id: Int) = operation { repository.import(id); reload(); mutableState.value = mutableState.value.copy(message = "사용자 $id 관리가 활성화되었습니다.") }
     fun remove(id: Int) = operation { repository.remove(id); reload(); mutableState.value = mutableState.value.copy(message = "사용자 $id 및 데이터가 삭제되었습니다.") }
@@ -230,7 +255,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
     fun start(id: Int) = operation { repository.start(id); reload() }
     fun stop(id: Int) = operation { repository.stop(id); reload() }
-    fun install(id: Int, pkg: String) = operation { repository.install(id, pkg); reload(); mutableState.value = mutableState.value.copy(message = "$pkg 복제 완료") }
+    fun install(id: Int, pkg: String) = operation {
+        try { repository.installAndStart(id, pkg) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { reload(); throw e }
+        reload()
+        mutableState.value = mutableState.value.copy(message = "$pkg 복제 및 사용자 시작 완료")
+    }
     fun uninstall(id: Int, pkg: String) = operation { repository.uninstall(id, pkg); reload(); mutableState.value = mutableState.value.copy(message = "$pkg 제거 완료") }
     fun launch(id: Int, pkg: String) = operation { repository.launch(id, pkg) }
     fun installLimits(total: Int, running: Int, clones: Int) = operation {

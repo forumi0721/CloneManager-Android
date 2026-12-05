@@ -24,6 +24,15 @@ class BulkProgressTest {
         assertEquals(1, finished.succeeded)
         assertEquals(listOf("com.example.two: denied"), finished.failures)
     }
+    @Test fun defaultCloneCleanupIncludesOnlyRequestedPackagesPresent() {
+        assertEquals(listOf("com.android.settings", "kr.stonecold.clonemanager"), cloneDefaultDisableCandidates(setOf("com.android.settings", "kr.stonecold.clonemanager", "com.android.systemui")))
+        assertEquals(emptyList<String>(), cloneDefaultDisableCandidates(setOf("com.android.systemui")))
+    }
+    @Test fun cloneSettingsAndManagerAreEligibleButOtherSystemUidAppsRemainProtected() {
+        assertEquals(false, protectedSystemApp("com.android.settings", 1000, true, "com.zui.launcher", "com.google.android.inputmethod.latin"))
+        assertEquals(false, protectedSystemApp("kr.stonecold.clonemanager", 10123, false, "com.zui.launcher", "com.google.android.inputmethod.latin"))
+        assertEquals(true, protectedSystemApp("com.android.systemui", 1000, true, "com.zui.launcher", "com.google.android.inputmethod.latin"))
+    }
     @Test fun onlyActualDefaultsAreProtected() {
         val protected = protectedSystemApp("com.google.android.apps.kids.home", 10123, false, "com.zui.launcher", "com.google.android.inputmethod.latin")
         assertEquals(false, protected)

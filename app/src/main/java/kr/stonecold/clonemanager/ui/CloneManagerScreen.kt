@@ -148,6 +148,7 @@ private fun ScreenColumn(content: androidx.compose.foundation.lazy.LazyListScope
 @Composable
 private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel, openApps: () -> Unit, confirm: (Confirmation) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
+    var specifyName by rememberSaveable { mutableStateOf(false) }
     val enabled = !state.loading && state.rootStatus == "사용 가능"
     ScreenColumn {
         item {
@@ -161,14 +162,19 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text(if (state.loading) "확인 중" else "새로고침") }
-                OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("새 CLONE 이름") }, singleLine = true)
-                Button(onClick = { model.create(name); name = "" }, enabled = enabled && name.isNotBlank()) { Text("프로필 만들기") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = specifyName, onCheckedChange = { specifyName = it })
+                    Text("새 CLONE 이름 지정")
+                }
+                if (specifyName) OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("새 CLONE 이름") }, singleLine = true)
+                else Text("이름을 지정하지 않고 생성합니다.", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { model.create(if (specifyName) name.trim() else ""); name = "" }, enabled = enabled && (!specifyName || name.isNotBlank())) { Text("프로필 만들기") }
             }
         }
         items(state.profiles, key = { it.id }) { profile ->
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${profile.name} · ${profile.id}", style = MaterialTheme.typography.titleMedium)
+                    Text("${profile.name.ifBlank { "이름 없음" }} · ${profile.id}", style = MaterialTheme.typography.titleMedium)
                     Text("${profile.type} · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
                     if (profile.isClone && state.badgeLauncher != null) {
                         var showColors by remember(profile.id) { mutableStateOf(false) }
@@ -194,8 +200,9 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                             }
                         }
                     }
-                    if (profile.isClone) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (profile.isClone) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.select(profile.id); openApps() }, enabled = enabled) { Text("앱 관리") }
+                        if (profile.id in state.managed) TextButton(onClick = { model.start(profile.id) }, enabled = enabled && !profile.running) { Text("사용자 시작") }
                         if (profile.id !in state.managed) {
                             TextButton(onClick = { confirm(Confirmation("관리 대상으로 가져오기", "사용자 ${profile.id}의 앱과 데이터에 대한 관리 기능을 활성화합니다.") { model.import(profile.id) }) }, enabled = enabled) { Text("가져오기") }
                         } else {
@@ -236,7 +243,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                         Tab(selected = !showSystem, onClick = { showSystem = false }, text = { Text("일반 앱") })
                         Tab(selected = showSystem, onClick = { showSystem = true }, text = { Text("사전 설치 앱") })
                     }
-                    if (showSystem) Text("프로필에 설치된 실행 가능한 시스템 앱입니다. 비활성화하면 관련 기능이 동작하지 않을 수 있습니다.", style = MaterialTheme.typography.bodySmall)
+                    if (showSystem) Text("프로필의 사전 설치 앱과 CloneManager입니다. 비활성화하면 관련 기능이 동작하지 않을 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

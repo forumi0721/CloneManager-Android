@@ -1,5 +1,6 @@
 package kr.stonecold.clonemanager.profiles
 
+import kotlinx.coroutines.CancellationException
 import kr.stonecold.clonemanager.root.RootCommand
 import kr.stonecold.clonemanager.root.RootRunner
 
@@ -77,7 +78,8 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
 
     suspend fun setPackageEnabled(id: Int, name: String, enabled: Boolean) {
         requireManaged(id)
-        check(name in systemPackages(id)) { "설치된 시스템 앱이 아닙니다." }
+        val allowed = name in systemPackages(id) || (name == "kr.stonecold.clonemanager" && name in packages(id))
+        check(allowed) { "설치된 시스템 앱 또는 CloneManager가 아닙니다." }
         execute(RootCommand.SetPackageEnabled(id, name, enabled))
         check((name in disabledPackages(id)) != enabled) { "앱 상태 변경을 확인할 수 없습니다." }
     }
@@ -88,6 +90,13 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
         requireManaged(id)
         execute(RootCommand.InstallExisting(id, name))
         check(name in packages(id)) { "앱 설치를 확인할 수 없습니다." }
+    }
+    suspend fun installAndStart(id: Int, name: String) {
+        install(id, name)
+        try {
+            if (list().firstOrNull { it.id == id }?.running != true) start(id)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { throw IllegalStateException("$name 복제는 완료됐지만 사용자 시작에 실패했습니다: ${e.message}", e) }
     }
     suspend fun uninstall(id: Int, name: String) {
         requireManaged(id)

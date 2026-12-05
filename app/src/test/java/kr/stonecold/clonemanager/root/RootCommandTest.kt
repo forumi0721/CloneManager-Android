@@ -5,6 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class RootCommandTest {
+    @Test fun emptyCloneNameIsPassedAsAnEmptyArgument() {
+        assertEquals("pm create-user --profileOf 0 --user-type android.os.usertype.profile.CLONE ''", RootCommand.CreateClone(0, "").toShell())
+    }
     @Test fun validCommand() {
         assertEquals("pm install-existing --user 10 com.example.app", RootCommand.InstallExisting(10, "com.example.app").toShell())
     }
