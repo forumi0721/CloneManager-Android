@@ -1,0 +1,222 @@
+package kr.stonecold.clonemanager.ui
+
+import android.app.Application
+import android.content.pm.PackageManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kr.stonecold.clonemanager.profiles.OwnedProfileStore
+import kr.stonecold.clonemanager.profiles.Profile
+import kr.stonecold.clonemanager.profiles.ProfileRepository
+import kr.stonecold.clonemanager.profiles.cloneLimitFromDump
+import kr.stonecold.clonemanager.profiles.estimateAdditionalClones
+import kr.stonecold.clonemanager.profiles.parseProfileIdentities
+import kr.stonecold.clonemanager.overlay.Limits
+import kr.stonecold.clonemanager.overlay.ModuleRepository
+import kr.stonecold.clonemanager.overlay.ModuleState
+import kr.stonecold.clonemanager.root.RootCommand
+import kr.stonecold.clonemanager.root.SuRootRunner
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class AppEntry(val packageName: String, val label: String, val protected: Boolean = false, val apkPath: String? = null)
+
+data class BulkProgress(
+    val total: Int,
+    val processed: Int = 0,
+    val succeeded: Int = 0,
+    val current: String? = null,
+    val failures: List<String> = emptyList(),
+    val complete: Boolean = false,
+) {
+    fun record(packageName: String, error: String?): BulkProgress = copy(
+        processed = processed + 1,
+        succeeded = succeeded + if (error == null) 1 else 0,
+        failures = if (error == null) failures else failures + "$packageName: $error",
+    )
+}
+
+private val corePackages = setOf("com.google.android.cellbroadcastreceiver", "com.android.cellbroadcastreceiver", "android", "com.android.settings", "com.android.systemui", "com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.inputmethod.latin")
+
+fun protectedSystemApp(name: String, uid: Int, persistent: Boolean, activeHome: String?, activeInput: String?): Boolean =
+    name in corePackages || name == activeHome || name == activeInput || uid % 100000 == 1000 || persistent
+
+fun bulkDisableCandidates(apps: List<AppEntry>, disabled: Set<String>): List<AppEntry> =
+    apps.filter { !it.protected && it.packageName !in disabled }
+
+fun orderApps(apps: List<AppEntry>, installed: Set<String>): List<AppEntry> =
+    apps.sortedWith(compareByDescending<AppEntry> { it.packageName in installed }
+        .thenBy(String.CASE_INSENSITIVE_ORDER) { it.label }
+        .thenBy { it.packageName })
+
+data class CloneManagerUiState(
+    val loading: Boolean = false,
+    val bulkProgress: BulkProgress? = null,
+    val rootStatus: String = "확인 전",
+    val profiles: List<Profile> = emptyList(),
+    val managed: Set<Int> = emptySet(),
+    val selectedId: Int? = null,
+    val ownerApps: List<AppEntry> = emptyList(),
+    val profileApps: Set<String> = emptySet(),
+    val systemApps: List<AppEntry> = emptyList(),
+    val disabledSystemApps: Set<String> = emptySet(),
+    val maxUsers: Int? = null,
+    val maxRunning: Int? = null,
+    val cloneLimit: Int? = null,
+    val remainingClones: Int? = null,
+    val moduleStatus: ModuleState = ModuleState.Absent,
+    val message: String? = null,
+    val error: String? = null,
+)
+
+class CloneManagerViewModel(application: Application) : AndroidViewModel(application) {
+    private val root = SuRootRunner()
+    private val repository = ProfileRepository(root, OwnedProfileStore(application))
+    private val modules = ModuleRepository(application, root)
+    private val mutableState = MutableStateFlow(CloneManagerUiState())
+    val state: StateFlow<CloneManagerUiState> = mutableState.asStateFlow()
+    private var ownerId: Int? = null
+
+    private fun operation(block: suspend () -> Unit) {
+        if (mutableState.value.loading) return
+        mutableState.value = mutableState.value.copy(loading = true, error = null, message = null)
+        viewModelScope.launch {
+            try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                mutableState.value = mutableState.value.copy(error = e.message ?: "작업에 실패했습니다.")
+            } finally { mutableState.value = mutableState.value.copy(loading = false) }
+        }
+    }
+
+    private suspend fun reload() {
+        val check = root.run(RootCommand.Check)
+        check(check.exitCode == 0 && check.output.trim() == "0") { check.error.ifBlank { check.output.ifBlank { "root 권한이 없거나 거부되었습니다. (종료 코드 ${check.exitCode})" } } }
+        val profiles = repository.list()
+        val owner = repository.currentUser()
+        check(profiles.any { it.id == owner && it.type.startsWith("full.") }) { "현재 사용자가 프로필을 만들 수 있는 기본 사용자인지 확인할 수 없습니다." }
+        ownerId = owner
+        val dump = repository.userDump()
+        val identities = parseProfileIdentities(dump)
+        val cloneLimit = cloneLimitFromDump(dump)
+        val managed = repository.managedIds(identities)
+        val max = root.run(RootCommand.MaxUsers).output.substringAfterLast(':').trim().toIntOrNull()
+        val running = root.run(RootCommand.MaxRunningUsers).output.substringAfterLast(':').trim().toIntOrNull()
+        val selected = mutableState.value.selectedId?.takeIf { id -> profiles.any { it.id == id && it.isClone } }
+        val packageNames = repository.packages(owner, true).filterNot { it == getApplication<Application>().packageName }
+        val apps = withContext(Dispatchers.IO) {
+            val packageManager = getApplication<Application>().packageManager
+            packageNames.map { name ->
+                val label = try {
+                    packageManager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0)).loadLabel(packageManager).toString()
+                } catch (_: PackageManager.NameNotFoundException) { name }
+                AppEntry(name, label)
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        }
+        val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
+        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, managed = managed,
+            ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
+            profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
+            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status())
+    }
+
+    private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
+        val details = repository.systemPackageDetails(id)
+        val launchers = repository.profileActivities(id)
+        val owner = ownerId ?: error("기본 사용자를 확인할 수 없습니다.")
+        val activeHome = repository.activeHome(owner)
+        val activeInput = repository.activeInputMethod(owner)
+        val homePackages = if (activeHome == null) repository.profileActivities(id, home = true) else emptySet()
+        val keyboards = if (activeInput == null) repository.profileKeyboards(id) else emptySet()
+        val disabled = repository.disabledPackages(id)
+        val apps = withContext(Dispatchers.IO) {
+            val pm = getApplication<Application>().packageManager
+            launchers.mapNotNull { name ->
+                val detail = details[name] ?: return@mapNotNull null
+                val archive = pm.getPackageArchiveInfo(detail.apkPath, PackageManager.PackageInfoFlags.of(0))
+                val appInfo = archive?.applicationInfo?.apply { sourceDir = detail.apkPath; publicSourceDir = detail.apkPath }
+                val label = appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: name
+                val protected = name in homePackages || name in keyboards || appInfo == null ||
+                    protectedSystemApp(name, detail.uid, appInfo.flags and android.content.pm.ApplicationInfo.FLAG_PERSISTENT != 0, activeHome, activeInput)
+                AppEntry(name, label, protected, detail.apkPath)
+            }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        }
+        return apps to disabled
+    }
+
+    fun refresh() = operation { reload() }
+    fun select(id: Int) = operation {
+        val system = systemAppState(id)
+        mutableState.value = mutableState.value.copy(selectedId = id, profileApps = repository.packages(id, true).toSet(), systemApps = system.first, disabledSystemApps = system.second)
+    }
+    fun create(name: String) = operation {
+        val owner = ownerId ?: error("먼저 사용자를 확인하세요.")
+        val created = repository.create(owner, name)
+        mutableState.value = mutableState.value.copy(selectedId = created.id)
+        reload()
+        mutableState.value = mutableState.value.copy(message = "사용자 ${created.id}을 만들었습니다.")
+    }
+    fun import(id: Int) = operation { repository.import(id); reload(); mutableState.value = mutableState.value.copy(message = "사용자 $id 관리가 활성화되었습니다.") }
+    fun remove(id: Int) = operation { repository.remove(id); reload(); mutableState.value = mutableState.value.copy(message = "사용자 $id 및 데이터가 삭제되었습니다.") }
+    fun setSystemAppEnabled(id: Int, pkg: String, enabled: Boolean) = operation {
+        check(mutableState.value.selectedId == id && mutableState.value.systemApps.any { it.packageName == pkg }) { "사전 설치 앱을 찾을 수 없습니다." }
+        repository.setPackageEnabled(id, pkg, enabled)
+        reload()
+        mutableState.value = mutableState.value.copy(message = "$pkg ${if (enabled) "활성화" else "비활성화"} 완료")
+    }
+    fun disableSystemApps(id: Int, requested: List<String>) = operation {
+        val current = mutableState.value
+        check(current.selectedId == id && id in current.managed) { "관리 중인 프로필이 아닙니다." }
+        val allowed = bulkDisableCandidates(current.systemApps, current.disabledSystemApps).map { it.packageName }.toSet()
+        check(requested.isNotEmpty() && requested.toSet().size == requested.size && requested.all { it in allowed }) { "앱 상태가 변경되었습니다. 목록을 새로고침하세요." }
+        var progress = BulkProgress(total = requested.size)
+        mutableState.value = mutableState.value.copy(bulkProgress = progress)
+        for (pkg in requested) {
+            val label = current.systemApps.firstOrNull { it.packageName == pkg }?.label ?: pkg
+            progress = progress.copy(current = label)
+            mutableState.value = mutableState.value.copy(bulkProgress = progress)
+            val error = try { repository.setPackageEnabled(id, pkg, false); null }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { e.message ?: "실패" }
+            progress = progress.record(pkg, error)
+            mutableState.value = mutableState.value.copy(
+                bulkProgress = progress,
+                disabledSystemApps = if (error == null) mutableState.value.disabledSystemApps + pkg else mutableState.value.disabledSystemApps,
+            )
+        }
+        mutableState.value = mutableState.value.copy(bulkProgress = progress.copy(current = null))
+        try { reload() } finally {
+            mutableState.value = mutableState.value.copy(bulkProgress = progress.copy(current = null, complete = true))
+        }
+    }
+    fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
+    fun start(id: Int) = operation { repository.start(id); reload() }
+    fun stop(id: Int) = operation { repository.stop(id); reload() }
+    fun install(id: Int, pkg: String) = operation { repository.install(id, pkg); reload(); mutableState.value = mutableState.value.copy(message = "$pkg 복제 완료") }
+    fun uninstall(id: Int, pkg: String) = operation { repository.uninstall(id, pkg); reload(); mutableState.value = mutableState.value.copy(message = "$pkg 제거 완료") }
+    fun launch(id: Int, pkg: String) = operation { repository.launch(id, pkg) }
+    fun installLimits(total: Int, running: Int, clones: Int) = operation {
+        check(mutableState.value.rootStatus == "사용 가능") { "먼저 root와 사용자 상태를 확인하세요." }
+        val profiles = repository.list()
+        require(clones >= profiles.count { it.isClone }) { "현재 CLONE 수보다 낮게 설정할 수 없습니다." }
+        val installed = modules.install(Limits(total, running, clones), profiles.size)
+        if (installed) {
+            mutableState.value = mutableState.value.copy(moduleStatus = ModuleState.PendingReboot, message = "모듈이 설치되었습니다. 기기 재부팅 후 적용 상태를 확인하세요.")
+        } else {
+            mutableState.value = mutableState.value.copy(message = "요청한 제한이 이미 적용되어 있습니다.")
+        }
+    }
+    fun removeModule() = operation {
+        modules.remove()
+        mutableState.value = mutableState.value.copy(moduleStatus = ModuleState.PendingReboot, message = "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")
+    }
+    fun installGoogle(id: Int) = operation {
+        val results = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->
+            try { repository.install(id, pkg); "$pkg: 설치됨" } catch (e: CancellationException) { throw e } catch (e: Exception) { "$pkg: ${e.message ?: "실패"}" }
+        }
+        reload()
+        mutableState.value = mutableState.value.copy(message = results.joinToString("\n"))
+    }
+}

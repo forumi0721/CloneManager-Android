@@ -1,0 +1,143 @@
+package kr.stonecold.clonemanager.root
+
+import java.io.File
+
+sealed interface RootCommand {
+    data object Check : RootCommand
+    data object ListUsers : RootCommand
+    data object CurrentUser : RootCommand
+    data class ActiveHome(val userId: Int) : RootCommand
+    data class ActiveInputMethod(val userId: Int) : RootCommand
+    data object UserDetails : RootCommand
+    data object ModuleStatus : RootCommand
+    data object RemoveModule : RootCommand
+    data object OverlayList : RootCommand
+    data class LookupUserTypes(val directory: File, val cacheRoot: File) : RootCommand
+    data class InstallModule(val zipPath: File, val cacheRoot: File) : RootCommand
+    data object MaxUsers : RootCommand
+    data object MaxRunningUsers : RootCommand
+    data class CreateClone(val parentId: Int, val name: String) : RootCommand
+    data class RemoveUser(val userId: Int) : RootCommand
+    data class StopUser(val userId: Int) : RootCommand
+    data class LaunchPackage(val userId: Int, val packageName: String) : RootCommand
+    data class RemovePackage(val userId: Int, val packageName: String) : RootCommand
+    data class CompileOverlay(val directory: File, val cacheRoot: File) : RootCommand
+    data class InspectOverlay(val directory: File, val cacheRoot: File) : RootCommand
+    data class ListUserApps(val userId: Int) : RootCommand
+    data class ListPackages(val userId: Int) : RootCommand
+    data class ListSystemPackages(val userId: Int) : RootCommand
+    data class SystemPackageDetails(val userId: Int) : RootCommand
+    data class ProfileActivities(val userId: Int, val home: Boolean = false) : RootCommand
+    data class ProfileKeyboards(val userId: Int) : RootCommand
+    data class ListDisabledPackages(val userId: Int) : RootCommand
+    data class SetPackageEnabled(val userId: Int, val packageName: String, val enabled: Boolean) : RootCommand
+    data class StartUser(val userId: Int) : RootCommand
+    data class InstallExisting(val userId: Int, val packageName: String) : RootCommand
+}
+
+internal fun RootCommand.toShell(): String = when (this) {
+    RootCommand.Check -> "id -u"
+    RootCommand.ListUsers -> "cmd user list -v"
+    RootCommand.CurrentUser -> "am get-current-user"
+    is RootCommand.ActiveHome -> "cmd package resolve-activity --brief --user ${validUser(userId)} -a android.intent.action.MAIN -c android.intent.category.HOME"
+    is RootCommand.ActiveInputMethod -> "settings --user ${validUser(userId)} get secure default_input_method"
+    RootCommand.UserDetails -> "dumpsys user"
+    RootCommand.ModuleStatus -> "if [ -f /data/adb/modules/clonemanager-rro/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-rro/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-rro/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-rro/module.prop ]; then echo installed; cat /data/adb/modules/clonemanager-rro/clonemanager.properties 2>/dev/null || true; else echo absent; fi"
+    RootCommand.RemoveModule -> "if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall clonemanager-rro; elif command -v magisk >/dev/null 2>&1; then test -d /data/adb/modules/clonemanager-rro && touch /data/adb/modules/clonemanager-rro/remove; else echo 'Unsupported root manager'; exit 1; fi"
+    RootCommand.OverlayList -> "cmd overlay list android"
+    is RootCommand.LookupUserTypes -> lookupUserTypes(directory, cacheRoot)
+    is RootCommand.InstallModule -> installModule(zipPath, cacheRoot)
+    RootCommand.MaxUsers -> "pm get-max-users"
+    RootCommand.MaxRunningUsers -> "pm get-max-running-users"
+    is RootCommand.CreateClone -> "pm create-user --profileOf ${validUser(parentId)} --user-type android.os.usertype.profile.CLONE '${validName(name)}'"
+    is RootCommand.RemoveUser -> "pm remove-user --wait ${validProfile(userId)}"
+    is RootCommand.StopUser -> "am stop-user -w ${validProfile(userId)}"
+    is RootCommand.LaunchPackage -> "am start -W --user ${validProfile(userId)} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${validPackage(packageName)}"
+    is RootCommand.RemovePackage -> "pm uninstall --user ${validProfile(userId)} ${validPackage(packageName)}"
+    is RootCommand.CompileOverlay -> compileOverlay(directory, cacheRoot)
+    is RootCommand.InspectOverlay -> inspectOverlay(directory, cacheRoot)
+    is RootCommand.ListUserApps -> "pm list packages -3 --user ${validUser(userId)}"
+    is RootCommand.ListPackages -> "pm list packages --user ${validUser(userId)}"
+    is RootCommand.ListSystemPackages -> "pm list packages -s --user ${validProfile(userId)}"
+    is RootCommand.SystemPackageDetails -> "pm list packages -f -U -s --user ${validProfile(userId)}"
+    is RootCommand.ProfileActivities -> "cmd package query-activities --components --query-flags 786944 --user ${validProfile(userId)} -a android.intent.action.MAIN -c ${if (home) "android.intent.category.HOME" else "android.intent.category.LAUNCHER"}"
+    is RootCommand.ProfileKeyboards -> "cmd package query-services --components --query-flags 786944 --user ${validProfile(userId)} -a android.view.InputMethod"
+    is RootCommand.ListDisabledPackages -> "pm list packages -d --user ${validProfile(userId)}"
+    is RootCommand.SetPackageEnabled -> "pm ${if (enabled) "enable" else "disable-user"} --user ${validProfile(userId)} ${validPackage(packageName)}"
+    is RootCommand.StartUser -> "am start-user -w ${validProfile(userId)}"
+    is RootCommand.InstallExisting -> "pm install-existing --user ${validProfile(userId)} ${validPackage(packageName)}"
+}
+
+private fun validUser(userId: Int): Int {
+    require(userId >= 0) { "Invalid user ID" }
+    return userId
+}
+
+private fun validPackage(packageName: String): String {
+    require(packageName.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Invalid package name" }
+    return packageName
+}
+
+private fun validProfile(userId: Int): Int {
+    require(userId > 0) { "Invalid profile ID" }
+    return userId
+}
+
+private fun validName(name: String): String {
+    require(name.length in 1..40 && name.matches(Regex("[\\p{L}\\p{N} _.-]+"))) { "Invalid profile name" }
+    return name
+}
+
+private fun compileOverlay(path: File, cacheRoot: File): String {
+    val directory = validWorkspace(path, cacheRoot)
+    return """set -eu
+work=${'$'}(mktemp -d /data/local/tmp/clonemanager.XXXXXXXX)
+trap 'rm -rf "${'$'}work"' EXIT
+cp '$directory/aapt2' "${'$'}work/aapt2"
+chmod 755 "${'$'}work/aapt2"
+cp -R '$directory/res' "${'$'}work/res"
+cp '$directory/AndroidManifest.xml' "${'$'}work/AndroidManifest.xml"
+"${'$'}work/aapt2" compile --dir "${'$'}work/res" -o "${'$'}work/compiled.zip"
+"${'$'}work/aapt2" link -o "${'$'}work/unsigned.apk" -I /system/framework/framework-res.apk --manifest "${'$'}work/AndroidManifest.xml" --auto-add-overlay "${'$'}work/compiled.zip"
+cp "${'$'}work/unsigned.apk" '$directory/unsigned.apk'
+chmod 644 '$directory/unsigned.apk'
+"""
+}
+
+private fun installModule(path: File, cacheRoot: File): String {
+    require(path.name == "module.zip") { "Invalid module path" }
+    val zipPath = "${validWorkspace(path.parentFile ?: error("Missing parent"), cacheRoot)}/module.zip"
+    return "if [ -x /data/adb/ksud ]; then /data/adb/ksud module install '$zipPath'; elif command -v magisk >/dev/null 2>&1; then magisk --install-module '$zipPath'; else echo 'Unsupported root manager'; exit 1; fi"
+}
+
+private fun inspectOverlay(path: File, cacheRoot: File): String {
+    val directory = validWorkspace(path, cacheRoot)
+    return """set -eu
+work=${'$'}(mktemp -d /data/local/tmp/clonemanager.XXXXXXXX)
+trap 'rm -rf "${'$'}work"' EXIT
+cp '$directory/aapt2' "${'$'}work/aapt2"
+chmod 755 "${'$'}work/aapt2"
+"${'$'}work/aapt2" dump resources '$directory/overlay.apk'
+"${'$'}work/aapt2" dump xmltree --file AndroidManifest.xml '$directory/overlay.apk'
+"${'$'}work/aapt2" dump xmltree --file res/xml/config_user_types.xml '$directory/overlay.apk'
+"""
+}
+
+private fun validWorkspace(path: File, cacheRoot: File): String {
+    val root = cacheRoot.canonicalFile
+    val directory = path.canonicalFile
+    require(directory.parentFile == root && directory.name.matches(Regex("rro-[0-9a-f]{32}"))) { "Invalid RRO directory" }
+    require(!directory.path.contains("'")) { "Invalid cache path" }
+    return directory.path
+}
+
+private fun lookupUserTypes(path: File, cacheRoot: File): String {
+    val directory = validWorkspace(path, cacheRoot)
+    return """set -eu
+work=${'$'}(mktemp -d /data/local/tmp/clonemanager.XXXXXXXX)
+trap 'rm -rf "${'$'}work"' EXIT
+cp '$directory/aapt2' "${'$'}work/aapt2"
+chmod 755 "${'$'}work/aapt2"
+"${'$'}work/aapt2" dump resources /system/framework/framework-res.apk | grep ' xml/config_user_types${'$'}'
+"""
+}

@@ -1,0 +1,76 @@
+package kr.stonecold.clonemanager.overlay
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import kr.stonecold.clonemanager.profiles.cloneLimitFromDump
+import kr.stonecold.clonemanager.root.RootCommand
+import kr.stonecold.clonemanager.root.RootRunner
+
+sealed interface ModuleState {
+    data object Absent : ModuleState
+    data object PendingReboot : ModuleState
+    data object Disabled : ModuleState
+    data class Applied(val total: Int, val running: Int, val clone: Int) : ModuleState
+    data class NotApplied(val message: String) : ModuleState
+}
+
+class ModuleRepository(private val context: Context, private val root: RootRunner) {
+
+    private suspend fun execute(command: RootCommand): String {
+        val result = root.run(command)
+        check(result.exitCode == 0 && !result.timedOut) { result.error.ifBlank { result.output.ifBlank { "명령이 실패했습니다." } } }
+        return result.output
+    }
+
+    suspend fun install(limits: Limits, currentUsers: Int): Boolean {
+        require(limits.totalUsers >= currentUsers) { "현재 사용자 수보다 낮게 설정할 수 없습니다." }
+        if (!shouldGenerate(status(), limits)) return false
+        val overlay = RroBuilder(context, root).build(limits)
+        val zip = ModulePackage.create(overlay, File(overlay.parentFile, "module.zip"), Build.FINGERPRINT, limits)
+        execute(RootCommand.InstallModule(zip, context.cacheDir))
+        return true
+    }
+
+    suspend fun remove() {
+        val state = moduleKind(execute(RootCommand.ModuleStatus))
+        check(state in setOf("installed", "disabled")) { "삭제할 모듈을 찾을 수 없습니다." }
+        execute(RootCommand.RemoveModule)
+    }
+
+    suspend fun status(): ModuleState {
+        val raw = execute(RootCommand.ModuleStatus)
+        val kind = raw.lineSequence().firstOrNull()?.trim()
+        if (kind != "installed") return resolveModuleState(raw, Build.FINGERPRINT, "", null, null, null)
+        val overlays = execute(RootCommand.OverlayList)
+        val actualTotal = execute(RootCommand.MaxUsers).substringAfterLast(':').trim().toIntOrNull()
+        val actualRunning = execute(RootCommand.MaxRunningUsers).substringAfterLast(':').trim().toIntOrNull()
+        val dump = execute(RootCommand.UserDetails)
+        val actualClone = cloneLimitFromDump(dump)
+        return resolveModuleState(raw, Build.FINGERPRINT, overlays, actualTotal, actualRunning, actualClone)
+    }
+}
+
+fun resolveModuleState(raw: String, fingerprint: String, overlays: String, actualTotal: Int?, actualRunning: Int?, actualClone: Int?): ModuleState {
+    val lines = raw.lineSequence().map(String::trim).toList()
+    when (lines.firstOrNull()) {
+        "absent" -> return ModuleState.Absent
+        "pending", "remove" -> return ModuleState.PendingReboot
+        "disabled" -> return ModuleState.Disabled
+        "installed" -> Unit
+        else -> return ModuleState.NotApplied("모듈 상태를 확인할 수 없습니다.")
+    }
+    val properties = java.util.Properties().apply { lines.drop(1).joinToString("\n").reader().use(::load) }
+    if (properties.getProperty("fingerprint") != fingerprint) return ModuleState.NotApplied("펌웨어가 변경되었습니다.")
+    val total = properties.getProperty("total")?.toIntOrNull() ?: return ModuleState.NotApplied("설정 기록이 잘못되었습니다.")
+    val running = properties.getProperty("running")?.toIntOrNull() ?: return ModuleState.NotApplied("설정 기록이 잘못되었습니다.")
+    val clone = properties.getProperty("clone")?.toIntOrNull() ?: return ModuleState.NotApplied("설정 기록이 잘못되었습니다.")
+    if (overlays.lineSequence().none { it.trim() == "[x] $OVERLAY_PACKAGE" }) return ModuleState.NotApplied("RRO가 활성화되지 않았습니다. 재부팅 또는 적용 상태를 확인하세요.")
+    return if (total == actualTotal && running == actualRunning && clone == actualClone) ModuleState.Applied(total, running, clone)
+    else ModuleState.NotApplied("RRO 활성화 후에도 실제 제한이 다릅니다. 전체 $actualTotal / 동시 $actualRunning / CLONE $actualClone")
+}
+
+fun moduleKind(raw: String): String = raw.lineSequence().firstOrNull()?.trim().orEmpty()
+
+fun shouldGenerate(state: ModuleState, limits: Limits): Boolean =
+    state != ModuleState.Applied(limits.totalUsers, limits.runningUsers, limits.cloneProfiles)
