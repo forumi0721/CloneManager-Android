@@ -347,6 +347,30 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                 }
             }
         }
+        if (state.adguardInstalled) item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("AdGuard 복제 프로필 우회", style = MaterialTheme.typography.titleMedium)
+                    Text("사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. AdGuard 외 다른 IPv4 NAT 규칙에도 영향을 줄 수 있습니다. IPv6는 변경하지 않습니다.", style = MaterialTheme.typography.bodyMedium)
+                    Text(when (state.adguardBypass.kind) {
+                        "pending" -> "설치됨 · 재부팅 필요"
+                        "remove" -> "삭제 예약 · 재부팅 필요"
+                        "disabled" -> "모듈 비활성화됨"
+                        "installed" -> when {
+                            state.adguardBypass.ruleError -> "iptables 상태를 확인할 수 없습니다."
+                            state.adguardBypass.ruleActive -> "규칙 적용 중"
+                            else -> "규칙 대기 중 · AdGuard 자동 프록시 및 모듈 재부팅 상태 확인"
+                        }
+                        else -> "설치되지 않음"
+                    }, style = MaterialTheme.typography.bodySmall)
+                    if (state.adguardBypass.kind == "absent") {
+                        Button(onClick = { confirm(Confirmation("AdGuard 우회 모듈 설치", "사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. 다른 NAT 기능도 영향을 받을 수 있습니다. 별도 root 모듈을 설치하며 재부팅 후 실행됩니다.") { model.installAdguardBypass() }) }, enabled = enabled) { Text("우회 모듈 설치") }
+                    } else if (state.adguardBypass.kind in setOf("installed", "disabled", "pending")) {
+                        OutlinedButton(onClick = { confirm(Confirmation("AdGuard 우회 모듈 제거", "CloneManager가 추가한 우회 규칙을 정리하고 모듈 삭제를 예약합니다.") { model.removeAdguardBypass() }) }, enabled = enabled) { Text("우회 모듈 제거") }
+                    }
+                }
+            }
+        }
     }
 }
 

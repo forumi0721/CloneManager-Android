@@ -8,6 +8,20 @@ class RootCommandTest {
     @Test fun emptyCloneNameIsPassedAsAnEmptyArgument() {
         assertEquals("pm create-user --profileOf 0 --user-type android.os.usertype.profile.CLONE ''", RootCommand.CreateClone(0, "").toShell())
     }
+    @Test fun removingAdguardBypassHandlesOnlyItsOwnPendingAndActiveModule() {
+        val command = RootCommand.RemoveAdguardBypass.toShell()
+        assertEquals(true, command.contains("/data/adb/modules_update/clonemanager-adguard-bypass"))
+        assertEquals(true, command.contains("id=clonemanager-adguard-bypass"))
+        assertEquals(false, command.contains("/data/adb/modules/clonemanager-rro"))
+    }
+    @Test fun adguardWorkspaceIsAcceptedButOtherWorkspaceIsRejected() {
+        val cache = File("/tmp/clonemanager-cache")
+        val dir = File(cache, "adguard-0123456789abcdef0123456789abcdef")
+        assertEquals(true, RootCommand.InstallModule(File(dir, "module.zip"), cache).toShell().contains(dir.path))
+    }
+    @Test(expected = IllegalArgumentException::class) fun rejectsAdguardWorkspaceEscape() {
+        RootCommand.InstallModule(File("/tmp/adguard-0123456789abcdef0123456789abcdef/module.zip"), File("/tmp/private-cache")).toShell()
+    }
     @Test fun validCommand() {
         assertEquals("pm install-existing --user 10 com.example.app", RootCommand.InstallExisting(10, "com.example.app").toShell())
     }

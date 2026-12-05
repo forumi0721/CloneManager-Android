@@ -18,6 +18,7 @@ import kr.stonecold.clonemanager.profiles.parseProfileIdentities
 import kr.stonecold.clonemanager.overlay.Limits
 import kr.stonecold.clonemanager.overlay.ModuleRepository
 import kr.stonecold.clonemanager.overlay.ModuleState
+import kr.stonecold.clonemanager.overlay.AdguardBypassStatus
 import kr.stonecold.clonemanager.root.RootCommand
 import kr.stonecold.clonemanager.root.SuRootRunner
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,8 @@ data class CloneManagerUiState(
     val cloneLimit: Int? = null,
     val remainingClones: Int? = null,
     val moduleStatus: ModuleState = ModuleState.Absent,
+    val adguardInstalled: Boolean = false,
+    val adguardBypass: AdguardBypassStatus = AdguardBypassStatus(),
     val message: String? = null,
     val error: String? = null,
 )
@@ -119,6 +122,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         withContext(Dispatchers.IO) { XposedStatus.refresh() }
         val check = root.run(RootCommand.Check)
         check(check.exitCode == 0 && check.output.trim() == "0") { check.error.ifBlank { check.output.ifBlank { "root 권한이 없거나 거부되었습니다. (종료 코드 ${check.exitCode})" } } }
+        val adguardInstalled = withContext(Dispatchers.IO) {
+            try {
+                getApplication<Application>().packageManager.getApplicationInfo("com.adguard.android", PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+                true
+            } catch (_: PackageManager.NameNotFoundException) { false }
+        }
+        val bypassStatus = if (adguardInstalled) modules.adguardBypassStatus() else AdguardBypassStatus()
         val profiles = repository.list()
         val owner = repository.currentUser()
         check(profiles.any { it.id == owner && it.type.startsWith("full.") }) { "현재 사용자가 프로필을 만들 수 있는 기본 사용자인지 확인할 수 없습니다." }
@@ -147,7 +157,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
-            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status())
+            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -275,6 +285,18 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
             mutableState.value = mutableState.value.copy(message = "요청한 제한이 이미 적용되어 있습니다.")
         }
     }
+    fun installAdguardBypass() = operation {
+        check(mutableState.value.adguardInstalled) { "AdGuard 설치 상태를 다시 확인하세요." }
+        modules.installAdguardBypass()
+        mutableState.value = mutableState.value.copy(adguardBypass = AdguardBypassStatus("pending"), message = "AdGuard 우회 모듈이 설치되었습니다. 재부팅 후 적용됩니다.")
+    }
+
+    fun removeAdguardBypass() = operation {
+        modules.removeAdguardBypass()
+        val status = modules.adguardBypassStatus()
+        mutableState.value = mutableState.value.copy(adguardBypass = status, message = if (status.kind == "absent") "재부팅 전 우회 모듈 설치를 취소했습니다." else "우회 규칙을 정리하고 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
+    }
+
     fun removeModule() = operation {
         modules.remove()
         mutableState.value = mutableState.value.copy(moduleStatus = ModuleState.PendingReboot, message = "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")

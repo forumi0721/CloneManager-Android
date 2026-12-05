@@ -3,6 +3,9 @@ package kr.stonecold.clonemanager.overlay
 import android.content.Context
 import android.os.Build
 import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kr.stonecold.clonemanager.profiles.cloneLimitFromDump
 import kr.stonecold.clonemanager.root.RootCommand
 import kr.stonecold.clonemanager.root.RootRunner
@@ -30,6 +33,30 @@ class ModuleRepository(private val context: Context, private val root: RootRunne
         val zip = ModulePackage.create(overlay, File(overlay.parentFile, "module.zip"), Build.FINGERPRINT, limits)
         execute(RootCommand.InstallModule(zip, context.cacheDir))
         return true
+    }
+
+    suspend fun installAdguardBypass() = withContext(Dispatchers.IO) {
+        val state = adguardBypassStatus()
+        check(state.kind == "absent") { "모듈이 이미 설치되어 있거나 재부팅 대기 중입니다." }
+        val dir = File(context.cacheDir, "adguard-${UUID.randomUUID().toString().replace("-", "")}")
+        check(dir.mkdirs()) { "작업 디렉터리를 만들 수 없습니다." }
+        try {
+            val script = context.assets.open("adguard/service.sh").bufferedReader().use { it.readText() }
+            val zip = AdguardBypassPackage.create(File(dir, "module.zip"), script)
+            execute(RootCommand.InstallModule(zip, context.cacheDir))
+        } finally { dir.deleteRecursively() }
+    }
+
+    suspend fun adguardBypassStatus(): AdguardBypassStatus {
+        val lines = execute(RootCommand.AdguardBypassStatus).lineSequence().map(String::trim).toList()
+        val kind = lines.firstOrNull().orEmpty()
+        check(kind in setOf("absent", "pending", "installed", "disabled", "remove")) { "우회 모듈 상태를 확인할 수 없습니다." }
+        return AdguardBypassStatus(kind, lines.getOrNull(1) == "active", lines.getOrNull(1) == "error")
+    }
+
+    suspend fun removeAdguardBypass() {
+        check(adguardBypassStatus().kind in setOf("installed", "disabled", "pending")) { "삭제할 우회 모듈을 찾을 수 없습니다." }
+        execute(RootCommand.RemoveAdguardBypass)
     }
 
     suspend fun remove() {
@@ -74,3 +101,5 @@ fun moduleKind(raw: String): String = raw.lineSequence().firstOrNull()?.trim().o
 
 fun shouldGenerate(state: ModuleState, limits: Limits): Boolean =
     state != ModuleState.Applied(limits.totalUsers, limits.runningUsers, limits.cloneProfiles)
+
+data class AdguardBypassStatus(val kind: String = "absent", val ruleActive: Boolean = false, val ruleError: Boolean = false)

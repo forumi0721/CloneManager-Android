@@ -10,6 +10,8 @@ sealed interface RootCommand {
     data class ActiveHome(val userId: Int) : RootCommand
     data class ActiveInputMethod(val userId: Int) : RootCommand
     data object UserDetails : RootCommand
+    data object AdguardBypassStatus : RootCommand
+    data object RemoveAdguardBypass : RootCommand
     data object ModuleStatus : RootCommand
     data object RemoveModule : RootCommand
     data object OverlayList : RootCommand
@@ -44,6 +46,29 @@ internal fun RootCommand.toShell(): String = when (this) {
     is RootCommand.ActiveHome -> "cmd package resolve-activity --brief --user ${validUser(userId)} -a android.intent.action.MAIN -c android.intent.category.HOME"
     is RootCommand.ActiveInputMethod -> "settings --user ${validUser(userId)} get secure default_input_method"
     RootCommand.UserDetails -> "dumpsys user"
+    RootCommand.AdguardBypassStatus -> """if [ -f /data/adb/modules/clonemanager-adguard-bypass/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-adguard-bypass/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-adguard-bypass/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-adguard-bypass/module.prop ]; then echo installed; else echo absent; fi
+if ! rules=${'$'}(iptables -w -t nat -S OUTPUT 2>/dev/null); then echo error; exit 0; fi
+first=${'$'}(printf '%s\n' "${'$'}rules" | grep '^-A OUTPUT ' | head -n 1)
+if ! printf '%s\n' "${'$'}rules" | grep -qE '^-A OUTPUT( .*)? -j ADGUARD_OUTPUT( |${'$'})'; then echo inactive
+else case "${'$'}first" in *"! --uid-owner 0-99999"*"clonemanager-adguard-bypass"*"-j RETURN"*) echo active;; *) echo inactive;; esac; fi"""
+    RootCommand.RemoveAdguardBypass -> """set -e
+id=clonemanager-adguard-bypass
+dir=/data/adb/modules/clonemanager-adguard-bypass
+pending=/data/adb/modules_update/clonemanager-adguard-bypass
+removed_pending=false
+if [ -e "${'$'}pending" ]; then
+  [ ! -L "${'$'}pending" ] && [ -f "${'$'}pending/module.prop" ] && grep -Fxq 'id=clonemanager-adguard-bypass' "${'$'}pending/module.prop" || { echo 'Invalid pending module'; exit 1; }
+  rm -rf "${'$'}pending"
+  removed_pending=true
+fi
+if [ -f "${'$'}dir/module.prop" ]; then
+  [ ! -L "${'$'}dir" ] && grep -Fxq 'id=clonemanager-adguard-bypass' "${'$'}dir/module.prop" || { echo 'Invalid installed module'; exit 1; }
+  touch "${'$'}dir/disable"
+  if [ -f "${'$'}dir/service.sh" ]; then sh "${'$'}dir/service.sh" --cleanup; fi
+  if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall "${'$'}id"
+  elif command -v magisk >/dev/null 2>&1; then touch "${'$'}dir/remove"
+  else echo 'Unsupported root manager'; exit 1; fi
+elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
     RootCommand.ModuleStatus -> "if [ -f /data/adb/modules/clonemanager-rro/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-rro/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-rro/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-rro/module.prop ]; then echo installed; cat /data/adb/modules/clonemanager-rro/clonemanager.properties 2>/dev/null || true; else echo absent; fi"
     RootCommand.RemoveModule -> "if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall clonemanager-rro; elif command -v magisk >/dev/null 2>&1; then test -d /data/adb/modules/clonemanager-rro && touch /data/adb/modules/clonemanager-rro/remove; else echo 'Unsupported root manager'; exit 1; fi"
     RootCommand.OverlayList -> "cmd overlay list android"
@@ -128,7 +153,7 @@ chmod 755 "${'$'}work/aapt2"
 private fun validWorkspace(path: File, cacheRoot: File): String {
     val root = cacheRoot.canonicalFile
     val directory = path.canonicalFile
-    require(directory.parentFile == root && directory.name.matches(Regex("rro-[0-9a-f]{32}"))) { "Invalid RRO directory" }
+    require(directory.parentFile == root && directory.name.matches(Regex("(?:rro|adguard)-[0-9a-f]{32}"))) { "Invalid RRO directory" }
     require(!directory.path.contains("'")) { "Invalid cache path" }
     return directory.path
 }
