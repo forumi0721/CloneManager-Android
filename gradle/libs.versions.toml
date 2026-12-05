@@ -1,6 +1,6 @@
 [versions]
 libxposedApi = "102.0.0"
-agp = "9.5.2"
+agp = "9.5.3"
 apksig = "9.5.2"
 coreKtx = "1.19.1"
 junit = "4.13.2"
