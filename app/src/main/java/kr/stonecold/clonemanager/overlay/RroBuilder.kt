@@ -36,7 +36,7 @@ class RroBuilder(private val context: Context, private val root: RootRunner = Su
             val patched = UserTypesXml.setCloneLimit(source, limits.cloneProfiles)
             File(xml, "config_user_types.xml").writeText(patched)
             File(values, "config.xml").writeText("""<resources><integer name="config_multiuserMaximumUsers">${limits.totalUsers}</integer><integer name="config_multiuserMaxRunningUsers">${limits.runningUsers}</integer></resources>""")
-            File(dir, "AndroidManifest.xml").writeText("""<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$OVERLAY_PACKAGE"><uses-sdk android:minSdkVersion="33"/><application android:hasCode="false" android:label="CloneManager 사용자 제한"/><overlay android:targetPackage="android" android:isStatic="true" android:priority="999"/></manifest>""")
+            File(dir, "AndroidManifest.xml").writeText("""<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="$OVERLAY_PACKAGE"><uses-sdk android:minSdkVersion="30"/><application android:hasCode="false" android:label="CloneManager 사용자 제한"/><overlay android:targetPackage="android" android:isStatic="true" android:priority="999"/></manifest>""")
             val result = root.run(RootCommand.CompileOverlay(dir, context.cacheDir))
             check(result.exitCode == 0 && !result.timedOut) { "RRO 생성 실패: ${result.error.ifBlank { result.output }}" }
             val unsigned = File(dir, "unsigned.apk")

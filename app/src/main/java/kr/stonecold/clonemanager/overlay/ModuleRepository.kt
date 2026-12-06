@@ -13,6 +13,7 @@ import kr.stonecold.clonemanager.root.RootRunner
 sealed interface ModuleState {
     data object Absent : ModuleState
     data object PendingReboot : ModuleState
+    data object PendingRemoval : ModuleState
     data object Disabled : ModuleState
     data class Applied(val total: Int, val running: Int, val clone: Int) : ModuleState
     data class NotApplied(val message: String) : ModuleState
@@ -26,18 +27,21 @@ class ModuleRepository(private val context: Context, private val root: RootRunne
         return result.output
     }
 
-    suspend fun install(limits: Limits, currentUsers: Int): Boolean {
+    suspend fun install(limits: Limits, currentUsers: Int, reinstall: Boolean = false): Boolean = withContext(Dispatchers.IO) {
         require(limits.totalUsers >= currentUsers) { "현재 사용자 수보다 낮게 설정할 수 없습니다." }
-        if (!shouldGenerate(status(), limits)) return false
+        check(canInstallModule(moduleKind(execute(RootCommand.ModuleStatus)))) { "모듈 삭제가 예약되었습니다. 재부팅 후 설치하세요." }
+        if (!shouldGenerate(status(), limits, reinstall)) return@withContext false
         val overlay = RroBuilder(context, root).build(limits)
-        val zip = ModulePackage.create(overlay, File(overlay.parentFile, "module.zip"), Build.FINGERPRINT, limits)
-        execute(RootCommand.InstallModule(zip, context.cacheDir))
-        return true
+        try {
+            val zip = ModulePackage.create(overlay, File(overlay.parentFile, "module.zip"), Build.FINGERPRINT, limits)
+            execute(RootCommand.InstallModule(zip, context.cacheDir))
+            true
+        } finally { overlay.parentFile?.deleteRecursively() }
     }
 
     suspend fun installAdguardBypass() = withContext(Dispatchers.IO) {
         val state = adguardBypassStatus()
-        check(state.kind == "absent") { "모듈이 이미 설치되어 있거나 재부팅 대기 중입니다." }
+        check(canInstallModule(state.kind)) { "모듈 삭제가 예약되었습니다. 재부팅 후 설치하세요." }
         val dir = File(context.cacheDir, "adguard-${UUID.randomUUID().toString().replace("-", "")}")
         check(dir.mkdirs()) { "작업 디렉터리를 만들 수 없습니다." }
         try {
@@ -61,7 +65,7 @@ class ModuleRepository(private val context: Context, private val root: RootRunne
 
     suspend fun remove() {
         val state = moduleKind(execute(RootCommand.ModuleStatus))
-        check(state in setOf("installed", "disabled")) { "삭제할 모듈을 찾을 수 없습니다." }
+        check(state in setOf("installed", "disabled", "pending")) { "삭제할 모듈을 찾을 수 없습니다." }
         execute(RootCommand.RemoveModule)
     }
 
@@ -82,7 +86,8 @@ fun resolveModuleState(raw: String, fingerprint: String, overlays: String, actua
     val lines = raw.lineSequence().map(String::trim).toList()
     when (lines.firstOrNull()) {
         "absent" -> return ModuleState.Absent
-        "pending", "remove" -> return ModuleState.PendingReboot
+        "pending" -> return ModuleState.PendingReboot
+        "remove" -> return ModuleState.PendingRemoval
         "disabled" -> return ModuleState.Disabled
         "installed" -> Unit
         else -> return ModuleState.NotApplied("모듈 상태를 확인할 수 없습니다.")
@@ -99,7 +104,9 @@ fun resolveModuleState(raw: String, fingerprint: String, overlays: String, actua
 
 fun moduleKind(raw: String): String = raw.lineSequence().firstOrNull()?.trim().orEmpty()
 
-fun shouldGenerate(state: ModuleState, limits: Limits): Boolean =
-    state != ModuleState.Applied(limits.totalUsers, limits.runningUsers, limits.cloneProfiles)
+fun shouldGenerate(state: ModuleState, limits: Limits, reinstall: Boolean = false): Boolean =
+    reinstall || state != ModuleState.Applied(limits.totalUsers, limits.runningUsers, limits.cloneProfiles)
+
+fun canInstallModule(kind: String): Boolean = kind in setOf("absent", "installed", "disabled", "pending")
 
 data class AdguardBypassStatus(val kind: String = "absent", val ruleActive: Boolean = false, val ruleError: Boolean = false)

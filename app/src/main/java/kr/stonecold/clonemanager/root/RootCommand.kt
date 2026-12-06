@@ -70,7 +70,22 @@ if [ -f "${'$'}dir/module.prop" ]; then
   else echo 'Unsupported root manager'; exit 1; fi
 elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
     RootCommand.ModuleStatus -> "if [ -f /data/adb/modules/clonemanager-rro/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-rro/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-rro/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-rro/module.prop ]; then echo installed; cat /data/adb/modules/clonemanager-rro/clonemanager.properties 2>/dev/null || true; else echo absent; fi"
-    RootCommand.RemoveModule -> "if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall clonemanager-rro; elif command -v magisk >/dev/null 2>&1; then test -d /data/adb/modules/clonemanager-rro && touch /data/adb/modules/clonemanager-rro/remove; else echo 'Unsupported root manager'; exit 1; fi"
+    RootCommand.RemoveModule -> """set -e
+id=clonemanager-rro
+dir=/data/adb/modules/clonemanager-rro
+pending=/data/adb/modules_update/clonemanager-rro
+removed_pending=false
+if [ -e "${'$'}pending" ]; then
+  [ ! -L "${'$'}pending" ] && [ -f "${'$'}pending/module.prop" ] && grep -Fxq 'id=clonemanager-rro' "${'$'}pending/module.prop" || { echo 'Invalid pending module'; exit 1; }
+  rm -rf "${'$'}pending"
+  removed_pending=true
+fi
+if [ -f "${'$'}dir/module.prop" ]; then
+  [ ! -L "${'$'}dir" ] && grep -Fxq 'id=clonemanager-rro' "${'$'}dir/module.prop" || { echo 'Invalid installed module'; exit 1; }
+  if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall "${'$'}id"
+  elif command -v magisk >/dev/null 2>&1; then touch "${'$'}dir/remove"
+  else echo 'Unsupported root manager'; exit 1; fi
+elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
     RootCommand.OverlayList -> "cmd overlay list android"
     is RootCommand.LookupUserTypes -> lookupUserTypes(directory, cacheRoot)
     is RootCommand.InstallModule -> installModule(zipPath, cacheRoot)

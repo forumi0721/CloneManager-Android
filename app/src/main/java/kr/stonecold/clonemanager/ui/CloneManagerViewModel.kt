@@ -124,7 +124,12 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         check(check.exitCode == 0 && check.output.trim() == "0") { check.error.ifBlank { check.output.ifBlank { "root 권한이 없거나 거부되었습니다. (종료 코드 ${check.exitCode})" } } }
         val adguardInstalled = withContext(Dispatchers.IO) {
             try {
-                getApplication<Application>().packageManager.getApplicationInfo("com.adguard.android", PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    getApplication<Application>().packageManager.getApplicationInfo("com.adguard.android", PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+                } else {
+                    @Suppress("DEPRECATION")
+                    getApplication<Application>().packageManager.getApplicationInfo("com.adguard.android", PackageManager.MATCH_DISABLED_COMPONENTS)
+                }
                 true
             } catch (_: PackageManager.NameNotFoundException) { false }
         }
@@ -148,7 +153,12 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
             val packageManager = getApplication<Application>().packageManager
             packageNames.map { name ->
                 val label = try {
-                    packageManager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0)).loadLabel(packageManager).toString()
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        packageManager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        packageManager.getApplicationInfo(name, 0)
+                    }.loadLabel(packageManager).toString()
                 } catch (_: PackageManager.NameNotFoundException) { name }
                 AppEntry(name, label)
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
@@ -179,7 +189,12 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
                     return@mapNotNull AppEntry(name, app.loadLabel(pm).toString(), false, app.sourceDir)
                 }
                 val detail = details[name] ?: return@mapNotNull null
-                val archive = pm.getPackageArchiveInfo(detail.apkPath, PackageManager.PackageInfoFlags.of(0))
+                val archive = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(detail.apkPath, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageArchiveInfo(detail.apkPath, 0)
+                }
                 val appInfo = archive?.applicationInfo?.apply { sourceDir = detail.apkPath; publicSourceDir = detail.apkPath }
                 val label = appInfo?.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: name
                 val protected = name !in setOf(SETTINGS_PACKAGE, CLONE_MANAGER_PACKAGE) && (name in homePackages || name in keyboards || appInfo == null ||
@@ -278,7 +293,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         check(mutableState.value.rootStatus == "사용 가능") { "먼저 root와 사용자 상태를 확인하세요." }
         val profiles = repository.list()
         require(clones >= profiles.count { it.isClone }) { "현재 CLONE 수보다 낮게 설정할 수 없습니다." }
-        val installed = modules.install(Limits(total, running, clones), profiles.size)
+        val installed = modules.install(Limits(total, running, clones), profiles.size, reinstall = true)
         if (installed) {
             mutableState.value = mutableState.value.copy(moduleStatus = ModuleState.PendingReboot, message = "모듈이 설치되었습니다. 기기 재부팅 후 적용 상태를 확인하세요.")
         } else {
@@ -299,7 +314,8 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
 
     fun removeModule() = operation {
         modules.remove()
-        mutableState.value = mutableState.value.copy(moduleStatus = ModuleState.PendingReboot, message = "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")
+        val status = modules.status()
+        mutableState.value = mutableState.value.copy(moduleStatus = status, message = if (status == ModuleState.Absent) "재부팅 전 모듈 설치를 취소했습니다." else "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")
     }
     fun installGoogle(id: Int) = operation {
         val results = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->

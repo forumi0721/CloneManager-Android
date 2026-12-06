@@ -30,10 +30,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -66,7 +68,6 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
@@ -307,50 +308,64 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewModel, confirm: (Confirmation) -> Unit) {
-    var total by rememberSaveable { mutableStateOf("7") }
-    var running by rememberSaveable { mutableStateOf("7") }
-    var clones by rememberSaveable { mutableStateOf("5") }
+    var total by rememberSaveable { mutableIntStateOf(7) }
+    var running by rememberSaveable { mutableIntStateOf(7) }
+    var clones by rememberSaveable { mutableIntStateOf(5) }
+    var initialized by rememberSaveable { mutableStateOf(false) }
+    val minClones = maxOf(1, state.profiles.count { it.isClone })
+    val minTotal = maxOf(2, state.profiles.size, minClones + 1)
     val enabled = !state.loading && state.rootStatus == "사용 가능"
+    LaunchedEffect(state.rootStatus, state.maxUsers, state.maxRunning, state.cloneLimit, minTotal, minClones) {
+        if (!initialized && state.rootStatus == "사용 가능" && minTotal <= 100) {
+            total = (state.maxUsers ?: 7).coerceIn(minTotal, 100)
+            running = (state.maxRunning ?: 7).coerceIn(1, total)
+            clones = (state.cloneLimit ?: 5).coerceIn(minClones, total - 1)
+            initialized = true
+        } else if (initialized && minTotal <= 100) {
+            total = total.coerceAtLeast(minTotal)
+            clones = clones.coerceIn(minClones, total - 1)
+        }
+    }
     ScreenColumn {
+        item { Text("제한 설정", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) }
         item {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("사용자 제한", style = MaterialTheme.typography.headlineMedium)
-                Text("기기 설정을 읽고 RRO를 생성합니다. 적용하려면 재부팅해야 합니다.")
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("모듈 상태", style = MaterialTheme.typography.titleMedium)
-                        Text(when (val module = state.moduleStatus) {
-                            ModuleState.Absent -> "설치되지 않음"
-                            ModuleState.PendingReboot -> "재부팅 필요"
-                            ModuleState.Disabled -> "비활성화됨"
-                            is ModuleState.Applied -> "적용됨 · 전체 ${module.total} · 동시 ${module.running} · CLONE ${module.clone}"
-                            is ModuleState.NotApplied -> module.message
-                        })
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("사용자 제한", style = MaterialTheme.typography.titleLarge)
+                    Text("기기 설정에 맞는 RRO를 생성합니다. 설치 또는 재설치 후 재부팅해야 합니다.")
+                    Text(when (val module = state.moduleStatus) {
+                        ModuleState.Absent -> "설치되지 않음"
+                        ModuleState.PendingReboot -> "설치됨 · 재부팅 필요"
+                        ModuleState.PendingRemoval -> "삭제 예약 · 재부팅 필요"
+                        ModuleState.Disabled -> "모듈 비활성화됨"
+                        is ModuleState.Applied -> "적용됨 · 전체 ${module.total} · 동시 ${module.running} · CLONE ${module.clone}"
+                        is ModuleState.NotApplied -> module.message
+                    }, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        LimitPicker("전체 사용자", total, minTotal, 100, enabled) {
+                            total = it
+                            running = running.coerceAtMost(it)
+                            clones = clones.coerceAtMost(it - 1)
+                        }
+                        LimitPicker("동시 실행", running, 1, total, enabled) { running = it }
+                        LimitPicker("CLONE", clones, minClones, total - 1, enabled) { clones = it }
                     }
-                }
-                OutlinedTextField(total, { total = it.filter(Char::isDigit).take(3) }, modifier = Modifier.fillMaxWidth(), label = { Text("전체 사용자") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(running, { running = it.filter(Char::isDigit).take(3) }, modifier = Modifier.fillMaxWidth(), label = { Text("동시 실행") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(clones, { clones = it.filter(Char::isDigit).take(2) }, modifier = Modifier.fillMaxWidth(), label = { Text("CLONE 프로필") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val totalValue = total.toIntOrNull() ?: return@Button
-                        val runningValue = running.toIntOrNull() ?: return@Button
-                        val cloneValue = clones.toIntOrNull() ?: return@Button
-                        confirm(Confirmation("제한 설정 적용", "전체 $totalValue · 동시 $runningValue · CLONE $cloneValue 설정의 모듈을 설치합니다. 재부팅 후 적용 여부를 확인합니다.") { model.installLimits(totalValue, runningValue, cloneValue) })
-                    }, enabled = enabled) { Text("생성 및 설치") }
-                    if (state.moduleStatus != ModuleState.Absent) {
-                        Spacer(Modifier.width(4.dp))
-                        TextButton(onClick = { confirm(Confirmation("모듈 삭제", "CloneManager 모듈을 삭제합니다. 기존 프로필은 삭제되지 않으며 재부팅이 필요합니다.") { model.removeModule() }) }, enabled = enabled) { Text("모듈 삭제") }
-                    }
+                    ModuleButtons(
+                        installEnabled = enabled && initialized && minTotal <= 100 && state.moduleStatus != ModuleState.PendingRemoval,
+                        deleteEnabled = enabled && state.moduleStatus != ModuleState.Absent && state.moduleStatus != ModuleState.PendingRemoval,
+                        onInstall = { confirm(Confirmation("사용자 제한 모듈 설치", "전체 $total · 동시 $running · CLONE $clones 설정으로 모듈을 설치하거나 재설치합니다. 재부팅 후 적용 여부를 확인합니다.") { model.installLimits(total, running, clones) }) },
+                        onDelete = { confirm(Confirmation("사용자 제한 모듈 삭제", "사용자 제한 모듈을 삭제합니다. 기존 프로필은 삭제되지 않으며 설치된 모듈은 재부팅 후 제거됩니다.") { model.removeModule() }) },
+                    )
                 }
             }
         }
         if (state.adguardInstalled) item {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("AdGuard 복제 프로필 우회", style = MaterialTheme.typography.titleMedium)
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("AdGuard 복제 프로필 우회", style = MaterialTheme.typography.titleLarge)
                     Text("사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. AdGuard 외 다른 IPv4 NAT 규칙에도 영향을 줄 수 있습니다. IPv6는 변경하지 않습니다.", style = MaterialTheme.typography.bodyMedium)
                     Text(when (state.adguardBypass.kind) {
                         "pending" -> "설치됨 · 재부팅 필요"
@@ -363,14 +378,38 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         }
                         else -> "설치되지 않음"
                     }, style = MaterialTheme.typography.bodySmall)
-                    if (state.adguardBypass.kind == "absent") {
-                        Button(onClick = { confirm(Confirmation("AdGuard 우회 모듈 설치", "사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. 다른 NAT 기능도 영향을 받을 수 있습니다. 별도 root 모듈을 설치하며 재부팅 후 실행됩니다.") { model.installAdguardBypass() }) }, enabled = enabled) { Text("우회 모듈 설치") }
-                    } else if (state.adguardBypass.kind in setOf("installed", "disabled", "pending")) {
-                        OutlinedButton(onClick = { confirm(Confirmation("AdGuard 우회 모듈 제거", "CloneManager가 추가한 우회 규칙을 정리하고 모듈 삭제를 예약합니다.") { model.removeAdguardBypass() }) }, enabled = enabled) { Text("우회 모듈 제거") }
-                    }
+                    ModuleButtons(
+                        installEnabled = enabled && state.adguardBypass.kind != "remove",
+                        deleteEnabled = enabled && state.adguardBypass.kind in setOf("installed", "disabled", "pending"),
+                        onInstall = { confirm(Confirmation("AdGuard 우회 모듈 설치", "사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. 다른 NAT 기능도 영향을 받을 수 있습니다. 모듈을 설치하거나 재설치하며 재부팅 후 실행됩니다.") { model.installAdguardBypass() }) },
+                        onDelete = { confirm(Confirmation("AdGuard 우회 모듈 삭제", "CloneManager가 추가한 우회 규칙을 정리하고 모듈 삭제를 예약합니다.") { model.removeAdguardBypass() }) },
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LimitPicker(label: String, value: Int, minimum: Int, maximum: Int, enabled: Boolean, onChange: (Int) -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        IconButton(onClick = { onChange(value + 1) }, enabled = enabled && value < maximum) {
+            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "$label 증가")
+        }
+        Text(value.toString(), style = MaterialTheme.typography.titleLarge)
+        IconButton(onClick = { onChange(value - 1) }, enabled = enabled && value > minimum) {
+            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "$label 감소")
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ModuleButtons(installEnabled: Boolean, deleteEnabled: Boolean, onInstall: () -> Unit, onDelete: () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = onInstall, enabled = installEnabled) { Text("모듈 설치 / 재설치") }
+        OutlinedButton(onClick = onDelete, enabled = deleteEnabled) { Text("모듈 삭제") }
     }
 }
 
@@ -382,7 +421,12 @@ private fun AppIcon(packageName: String, apkPath: String?) {
             try {
                 val pm = context.packageManager
                 val drawable = if (apkPath == null) pm.getApplicationIcon(packageName) else {
-                    val info = pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0))?.applicationInfo
+                    val info = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0))?.applicationInfo
+                    } else {
+                        @Suppress("DEPRECATION")
+                        pm.getPackageArchiveInfo(apkPath, 0)?.applicationInfo
+                    }
                     info?.sourceDir = apkPath
                     info?.publicSourceDir = apkPath
                     info?.loadIcon(pm) ?: return@withContext null
