@@ -1,6 +1,8 @@
 package kr.stonecold.clonemanager.ui
 
 import android.app.Application
+import android.os.Build
+import kr.stonecold.clonemanager.optimization.deviceOptimizations
 import kr.stonecold.clonemanager.badge.BadgeStore
 import kr.stonecold.clonemanager.badge.BadgeLauncher
 import kr.stonecold.clonemanager.badge.XposedStatus
@@ -66,6 +68,7 @@ fun orderApps(apps: List<AppEntry>, installed: Set<String>): List<AppEntry> =
         .thenBy { it.packageName })
 
 data class CloneManagerUiState(
+    val deviceOptimizations: List<String> = deviceOptimizations(Build.MANUFACTURER, Build.MODEL).map { it.description },
     val loading: Boolean = false,
     val bulkProgress: BulkProgress? = null,
     val rootStatus: String = "확인 전",
@@ -316,6 +319,11 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         modules.remove()
         val status = modules.status()
         mutableState.value = mutableState.value.copy(moduleStatus = status, message = if (status == ModuleState.Absent) "재부팅 전 모듈 설치를 취소했습니다." else "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")
+    }
+    fun optimizeDevice(id: Int) = operation {
+        val optimizations = deviceOptimizations(Build.MANUFACTURER, Build.MODEL)
+        repository.optimize(id, optimizations.map { it.command(id) })
+        mutableState.value = mutableState.value.copy(message = "사용자 $id 기기별 최적화를 적용했습니다.\n" + optimizations.joinToString("\n") { it.description })
     }
     fun installGoogle(id: Int) = operation {
         val results = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->

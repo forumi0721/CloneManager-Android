@@ -84,6 +84,15 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
         check((name in disabledPackages(id)) != enabled) { "앱 상태 변경을 확인할 수 없습니다." }
     }
 
+    suspend fun optimize(id: Int, commands: List<RootCommand>) {
+        requireManaged(id)
+        require(commands.isNotEmpty()) { "이 기기에 적용할 최적화가 없습니다." }
+        for (command in commands) {
+            require(command == RootCommand.DisableLenovoMemoBall(id)) { "허용되지 않은 최적화입니다." }
+            execute(command)
+        }
+    }
+
     suspend fun start(id: Int) { requireManaged(id); val result = execute(RootCommand.StartUser(id)); check(result.contains("Success", true)) { result.ifBlank { "프로필 시작을 확인할 수 없습니다." } } }
     suspend fun stop(id: Int) { requireManaged(id); val result = execute(RootCommand.StopUser(id)); check(result.contains("Success", true)) { result.ifBlank { "프로필 중지를 확인할 수 없습니다." } } }
     suspend fun install(id: Int, name: String) {

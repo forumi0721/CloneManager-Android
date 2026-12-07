@@ -34,6 +34,7 @@ sealed interface RootCommand {
     data class ProfileKeyboards(val userId: Int) : RootCommand
     data class ListDisabledPackages(val userId: Int) : RootCommand
     data class SetPackageEnabled(val userId: Int, val packageName: String, val enabled: Boolean) : RootCommand
+    data class DisableLenovoMemoBall(val userId: Int) : RootCommand
     data class StartUser(val userId: Int) : RootCommand
     data class InstallExisting(val userId: Int, val packageName: String) : RootCommand
 }
@@ -106,6 +107,7 @@ elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; 
     is RootCommand.ProfileKeyboards -> "cmd package query-services --components --query-flags 786944 --user ${validProfile(userId)} -a android.view.InputMethod"
     is RootCommand.ListDisabledPackages -> "pm list packages -d --user ${validProfile(userId)}"
     is RootCommand.SetPackageEnabled -> "pm ${if (enabled) "enable" else "disable-user"} --user ${validProfile(userId)} ${validPackage(packageName)}"
+    is RootCommand.DisableLenovoMemoBall -> "settings --user ${validProfile(userId)} put secure pen_set_show_button 0 && [ \"$(settings --user ${validProfile(userId)} get secure pen_set_show_button)\" = 0 ]"
     is RootCommand.StartUser -> "am start-user -w ${validProfile(userId)}"
     is RootCommand.InstallExisting -> "pm install-existing --user ${validProfile(userId)} ${validPackage(packageName)}"
 }

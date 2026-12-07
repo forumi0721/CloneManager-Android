@@ -234,10 +234,11 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                 } else {
                     Text("사용자 $selected · ${if (managed) "관리 중" else "읽기 전용"}")
                     if (!managed) Text("앱을 변경하려면 사용자 화면에서 관리 대상으로 가져오세요.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.start(selected) }, enabled = enabled) { Text("시작") }
                         OutlinedButton(onClick = { model.stop(selected) }, enabled = enabled) { Text("중지") }
                         TextButton(onClick = { confirm(Confirmation("Google 패키지 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installGoogle(selected) }) }, enabled = enabled) { Text("Google 설치") }
+                        TextButton(onClick = { confirm(Confirmation("기기별 최적화", "사용자 ${selected}에 적용합니다:\n" + state.deviceOptimizations.joinToString("\n")) { model.optimizeDevice(selected) }) }, enabled = enabled && state.deviceOptimizations.isNotEmpty()) { Text("기기별 최적화") }
                     }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
                     SecondaryTabRow(selectedTabIndex = if (showSystem) 1 else 0) {
