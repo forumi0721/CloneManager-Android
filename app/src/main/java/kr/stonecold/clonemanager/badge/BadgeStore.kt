@@ -16,4 +16,8 @@ class BadgeStore(context: Context) {
         if (color == null) edit.remove(id.toString()) else edit.putString(id.toString(), "$serial:$color")
         check(edit.commit()) { "색상을 저장하지 못했습니다." }
     }
+    fun isHideClonedAppsMenu(): Boolean = prefs.getBoolean("hide_cloned_apps_menu", false)
+    fun setHideClonedAppsMenu(hide: Boolean) {
+        check(prefs.edit().putBoolean("hide_cloned_apps_menu", hide).commit()) { "설정을 저장하지 못했습니다." }
+    }
 }

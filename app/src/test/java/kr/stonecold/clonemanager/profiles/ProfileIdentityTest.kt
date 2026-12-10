@@ -22,6 +22,7 @@ class ProfileIdentityTest {
         assertTrue(canManage(stored, stored))
         assertFalse(canManage(stored, stored.copy(serial = 14)))
         assertFalse(canManage(stored.copy(id = 0), stored.copy(id = 0)))
-        assertFalse(canManage(stored.copy(type = "android.os.usertype.profile.MANAGED"), stored.copy(type = "android.os.usertype.profile.MANAGED")))
+        assertTrue(canManage(stored.copy(type = MANAGED_USER_TYPE), stored.copy(type = MANAGED_USER_TYPE)))
+        assertFalse(canManage(stored.copy(type = "android.os.usertype.full.SECONDARY"), stored.copy(type = "android.os.usertype.full.SECONDARY")))
     }
 }

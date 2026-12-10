@@ -7,6 +7,7 @@ import kr.stonecold.clonemanager.badge.BadgeStore
 import kr.stonecold.clonemanager.badge.BadgeLauncher
 import kr.stonecold.clonemanager.badge.XposedStatus
 import kr.stonecold.clonemanager.badge.availableBadgeLauncher
+import kr.stonecold.clonemanager.badge.detectedBadgeLauncher
 import kr.stonecold.clonemanager.profiles.ProfileIdentity
 import android.content.pm.PackageManager
 import androidx.lifecycle.AndroidViewModel
@@ -75,6 +76,7 @@ data class CloneManagerUiState(
     val profiles: List<Profile> = emptyList(),
     val badgeColors: Map<Int, Int> = emptyMap(),
     val badgeLauncher: BadgeLauncher? = null,
+    val detectedBadgeLauncher: BadgeLauncher? = null,
     val managed: Set<Int> = emptySet(),
     val selectedId: Int? = null,
     val ownerApps: List<AppEntry> = emptyList(),
@@ -88,6 +90,9 @@ data class CloneManagerUiState(
     val moduleStatus: ModuleState = ModuleState.Absent,
     val adguardInstalled: Boolean = false,
     val adguardBypass: AdguardBypassStatus = AdguardBypassStatus(),
+    val settingsHideSupported: Boolean = false,
+    val settingsHookScoped: Boolean = false,
+    val hideClonedAppsMenu: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -150,7 +155,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val managed = repository.managedIds(identities)
         val max = root.run(RootCommand.MaxUsers).output.substringAfterLast(':').trim().toIntOrNull()
         val running = root.run(RootCommand.MaxRunningUsers).output.substringAfterLast(':').trim().toIntOrNull()
-        val selected = mutableState.value.selectedId?.takeIf { id -> profiles.any { it.id == id && it.isClone } }
+        val selected = mutableState.value.selectedId?.takeIf { id -> profiles.any { it.id == id && it.isSupportedProfile } }
         val packageNames = repository.packages(owner, true).filterNot { it == getApplication<Application>().packageName }
         val apps = withContext(Dispatchers.IO) {
             val packageManager = getApplication<Application>().packageManager
@@ -166,11 +171,24 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
                 AppEntry(name, label)
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
+        val settingsHideSupported = withContext(Dispatchers.IO) {
+            val intent = android.content.Intent("android.settings.MANAGE_CLONED_APPS_SETTINGS")
+            val resolved = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                getApplication<Application>().packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                getApplication<Application>().packageManager.resolveActivity(intent, 0)
+            }
+            resolved?.activityInfo?.packageName == SETTINGS_PACKAGE
+        }
+        val settingsHookScoped = XposedStatus.scope.value?.contains(SETTINGS_PACKAGE) == true
+        val hideClonedAppsMenu = withContext(Dispatchers.IO) { badgeStore.isHideClonedAppsMenu() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
-        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), managed = managed,
+        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
-            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus)
+            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
+            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -208,9 +226,17 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         return apps to disabled
     }
 
+    fun setHideClonedAppsMenu(hide: Boolean) = operation {
+        withContext(Dispatchers.IO) { badgeStore.setHideClonedAppsMenu(hide) }
+        mutableState.value = mutableState.value.copy(
+            hideClonedAppsMenu = hide,
+            message = if (hide) "순정 설정의 클론 앱 메뉴를 숨깁니다. 설정 앱을 다시 열면 적용됩니다." else "순정 설정의 클론 앱 메뉴 숨김을 해제했습니다.",
+        )
+    }
+
     fun setBadgeColor(id: Int, color: Int?) = operation {
         val identities = parseProfileIdentities(repository.userDump())
-        val current = identities.firstOrNull { it.id == id && it.type == "android.os.usertype.profile.CLONE" }
+        val current = identities.firstOrNull { it.id == id && it.type in kr.stonecold.clonemanager.profiles.SUPPORTED_USER_TYPES }
         check(current != null && current == profileIdentities[id]) { "프로필이 변경되었습니다. 새로고침 후 다시 시도하세요." }
         withContext(Dispatchers.IO) { badgeStore.set(id, current.serial, color) }
         mutableState.value = mutableState.value.copy(badgeColors = if (color == null) mutableState.value.badgeColors - id else mutableState.value.badgeColors + (id to color), message = "색상을 저장했습니다. 런처를 다시 시작하면 적용됩니다.")
@@ -227,9 +253,9 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val system = systemAppState(id)
         mutableState.value = mutableState.value.copy(selectedId = id, profileApps = repository.packages(id, true).toSet(), systemApps = system.first, disabledSystemApps = system.second)
     }
-    fun create(name: String) = operation {
+    fun create(name: String, userType: String = kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE) = operation {
         val owner = ownerId ?: error("먼저 사용자를 확인하세요.")
-        val created = repository.create(owner, name)
+        val created = repository.create(owner, name, userType)
         mutableState.value = mutableState.value.copy(selectedId = created.id)
         val failures = mutableListOf<String>()
         try {

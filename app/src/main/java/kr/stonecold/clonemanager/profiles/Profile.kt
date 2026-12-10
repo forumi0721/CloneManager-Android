@@ -2,6 +2,8 @@ package kr.stonecold.clonemanager.profiles
 
 data class Profile(val id: Int, val name: String, val type: String, val parentId: Int?, val running: Boolean) {
     val isClone: Boolean get() = type == "profile.CLONE"
+    val isManaged: Boolean get() = type == "profile.MANAGED"
+    val isSupportedProfile: Boolean get() = isClone || isManaged
 }
 
 fun parseUsers(output: String): List<Profile> {

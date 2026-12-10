@@ -13,8 +13,13 @@ class BadgeProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val ctx = context ?: return null
         val uid = Binder.getCallingUid()
-        val trusted = uid == Process.myUid() || ctx.packageManager.getPackagesForUid(uid)?.any { pkg -> supportedBadgeLaunchers.any { it.packageName == pkg } } == true
-        if (!trusted || method != "color") return null
+        val packages = ctx.packageManager.getPackagesForUid(uid)
+        val trustedLauncher = uid == Process.myUid() || packages?.any { pkg -> supportedBadgeLaunchers.any { it.packageName == pkg } } == true
+        val trustedSettings = uid == Process.myUid() || packages?.contains("com.android.settings") == true
+        if (method == "hide_cloned_apps" && trustedSettings) {
+            return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideClonedAppsMenu()) }
+        }
+        if (!trustedLauncher || method != "color") return null
         val id = extras?.getInt("id", -1) ?: return null
         val serial = extras.getLong("serial", -1)
         if (id <= 0 || serial < 0) return null

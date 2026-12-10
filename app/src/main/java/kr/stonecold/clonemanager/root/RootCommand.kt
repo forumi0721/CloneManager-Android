@@ -19,7 +19,7 @@ sealed interface RootCommand {
     data class InstallModule(val zipPath: File, val cacheRoot: File) : RootCommand
     data object MaxUsers : RootCommand
     data object MaxRunningUsers : RootCommand
-    data class CreateClone(val parentId: Int, val name: String) : RootCommand
+    data class CreateClone(val parentId: Int, val name: String, val userType: String = "android.os.usertype.profile.CLONE") : RootCommand
     data class RemoveUser(val userId: Int) : RootCommand
     data class StopUser(val userId: Int) : RootCommand
     data class LaunchPackage(val userId: Int, val packageName: String) : RootCommand
@@ -92,7 +92,7 @@ elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; 
     is RootCommand.InstallModule -> installModule(zipPath, cacheRoot)
     RootCommand.MaxUsers -> "pm get-max-users"
     RootCommand.MaxRunningUsers -> "pm get-max-running-users"
-    is RootCommand.CreateClone -> "pm create-user --profileOf ${validUser(parentId)} --user-type android.os.usertype.profile.CLONE '${validName(name)}'"
+    is RootCommand.CreateClone -> "pm create-user --profileOf ${validUser(parentId)} --user-type ${validUserType(userType)} '${validName(name)}'"
     is RootCommand.RemoveUser -> "pm remove-user --wait ${validProfile(userId)}"
     is RootCommand.StopUser -> "am stop-user -w ${validProfile(userId)}"
     is RootCommand.LaunchPackage -> "am start -W --user ${validProfile(userId)} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${validPackage(packageName)}"
@@ -165,6 +165,11 @@ chmod 755 "${'$'}work/aapt2"
 "${'$'}work/aapt2" dump xmltree --file AndroidManifest.xml '$directory/overlay.apk'
 "${'$'}work/aapt2" dump xmltree --file res/xml/config_user_types.xml '$directory/overlay.apk'
 """
+}
+
+private fun validUserType(value: String): String {
+    require(value == "android.os.usertype.profile.CLONE" || value == "android.os.usertype.profile.MANAGED") { "Invalid user type" }
+    return value
 }
 
 private fun validWorkspace(path: File, cacheRoot: File): String {

@@ -26,6 +26,10 @@ fun parseProfileIdentities(output: String): List<ProfileIdentity> {
     return result
 }
 
+const val CLONE_USER_TYPE = "android.os.usertype.profile.CLONE"
+const val MANAGED_USER_TYPE = "android.os.usertype.profile.MANAGED"
+val SUPPORTED_USER_TYPES = setOf(CLONE_USER_TYPE, MANAGED_USER_TYPE)
+
 fun canManage(stored: ProfileIdentity?, current: ProfileIdentity?): Boolean =
     stored != null && stored == current && stored.id > 0 && stored.parentId >= 0 &&
-        stored.type == "android.os.usertype.profile.CLONE"
+        stored.type in SUPPORTED_USER_TYPES

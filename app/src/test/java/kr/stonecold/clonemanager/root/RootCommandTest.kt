@@ -7,6 +7,7 @@ import org.junit.Test
 class RootCommandTest {
     @Test fun emptyCloneNameIsPassedAsAnEmptyArgument() {
         assertEquals("pm create-user --profileOf 0 --user-type android.os.usertype.profile.CLONE ''", RootCommand.CreateClone(0, "").toShell())
+        assertEquals("pm create-user --profileOf 0 --user-type android.os.usertype.profile.MANAGED 'Work'", RootCommand.CreateClone(0, "Work", "android.os.usertype.profile.MANAGED").toShell())
     }
     @Test fun removingAdguardBypassHandlesOnlyItsOwnPendingAndActiveModule() {
         val command = RootCommand.RemoveAdguardBypass.toShell()

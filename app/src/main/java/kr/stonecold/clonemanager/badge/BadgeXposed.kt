@@ -15,11 +15,37 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 class BadgeXposed : XposedModule() {
     override fun onPackageReady(param: PackageReadyParam) {
         when (param.packageName) {
-            "com.zui.launcher" -> installZuiLauncherHook(param.classLoader)
+            "com.zui.launcher", "com.android.launcher3" -> installLauncher3Hook(param.classLoader)
+            "com.android.settings" -> installSettingsHook(param.classLoader)
         }
     }
 
-    private fun installZuiLauncherHook(classLoader: ClassLoader) {
+    private fun installSettingsHook(classLoader: ClassLoader) {
+        runCatching {
+            val controllerClass = classLoader.loadClass("com.android.settings.applications.ClonedAppsPreferenceController")
+            val contextField = generateSequence<Class<*>>(controllerClass) { it.superclass }
+                .mapNotNull { runCatching { it.getDeclaredField("mContext").apply { isAccessible = true } }.getOrNull() }
+                .firstOrNull() ?: return@runCatching
+            val method = controllerClass.getDeclaredMethod("getAvailabilityStatus").apply { isAccessible = true }
+            hook(method).intercept { chain ->
+                val result = chain.proceed()
+                val shouldHide = runCatching {
+                    val controller = chain.thisObject ?: return@runCatching false
+                    val context = contextField.get(controller) as? Context ?: return@runCatching false
+                    val response = context.contentResolver.call(
+                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "hide_cloned_apps",
+                        null,
+                        null,
+                    ) ?: return@runCatching false
+                    response.getBoolean("hide", false)
+                }.getOrDefault(false)
+                if (shouldHide) 3 else result
+            }
+        }
+    }
+
+    private fun installLauncher3Hook(classLoader: ClassLoader) {
         runCatching {
             val itemClass = classLoader.loadClass("com.android.launcher3.model.data.ItemInfoWithIcon")
             val infoClass = classLoader.loadClass("com.android.launcher3.model.data.ItemInfo")

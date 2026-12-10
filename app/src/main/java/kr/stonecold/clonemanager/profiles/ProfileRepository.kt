@@ -30,20 +30,21 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
     suspend fun currentUser(): Int = execute(RootCommand.CurrentUser).trim().toIntOrNull()
         ?: error("현재 사용자를 확인할 수 없습니다.")
 
-    suspend fun create(parentId: Int, name: String): ProfileIdentity {
-        val output = execute(RootCommand.CreateClone(parentId, name))
+    suspend fun create(parentId: Int, name: String, userType: String = CLONE_USER_TYPE): ProfileIdentity {
+        require(userType in SUPPORTED_USER_TYPES) { "지원하지 않는 프로필 유형입니다: $userType" }
+        val output = execute(RootCommand.CreateClone(parentId, name, userType))
         val id = Regex("created user id (\\d+)").find(output)?.groupValues?.get(1)?.toIntOrNull()
             ?: error("사용자가 생성되었는지 확인할 수 없습니다: $output")
         val identity = identities().singleOrNull { it.id == id }
             ?: error("생성된 사용자의 신원을 확인할 수 없습니다: $id")
-        check(identity.parentId == parentId && identity.type == "android.os.usertype.profile.CLONE") { "생성된 프로필 유형이 예상과 다릅니다." }
+        check(identity.parentId == parentId && identity.type == userType) { "생성된 프로필 유형이 예상과 다릅니다." }
         checkNotNull(owned) { "프로필 저장소를 사용할 수 없습니다." }.put(identity)
         return identity
     }
 
     suspend fun import(id: Int) {
         val identity = identities().singleOrNull { it.id == id } ?: error("프로필을 찾을 수 없습니다.")
-        check(canManage(identity, identity)) { "CLONE 프로필만 관리할 수 있습니다." }
+        check(canManage(identity, identity)) { "CLONE 또는 MANAGED 프로필만 관리할 수 있습니다." }
         checkNotNull(owned).put(identity)
     }
 
@@ -52,7 +53,7 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
     suspend fun isManaged(id: Int): Boolean = canManage(owned?.find(id), identities().singleOrNull { it.id == id })
 
     private suspend fun requireManaged(id: Int) {
-        check(isManaged(id)) { "관리 대상으로 확인된 CLONE 프로필이 아닙니다." }
+        check(isManaged(id)) { "관리 대상으로 확인된 CLONE 또는 MANAGED 프로필이 아닙니다." }
     }
 
     suspend fun remove(id: Int) {

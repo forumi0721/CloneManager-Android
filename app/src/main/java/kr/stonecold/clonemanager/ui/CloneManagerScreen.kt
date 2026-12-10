@@ -155,29 +155,71 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
         item {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("사용자", style = MaterialTheme.typography.headlineMedium)
-                Text("소유자와 CLONE 프로필을 관리합니다.", style = MaterialTheme.typography.bodyMedium)
+                Text("소유자와 CLONE · MANAGED 프로필을 관리합니다.", style = MaterialTheme.typography.bodyMedium)
                 state.badgeLauncher?.let { launcher ->
                     Text("${launcher.label} 배지 색상 설정 사용 중", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 배지 색상을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("배지 색상 적용") }
+                } ?: state.detectedBadgeLauncher?.let { launcher ->
+                    Text("${launcher.label} 배지 기능을 쓰려면 LSPosed에서 ${launcher.packageName} 스코프를 활성화하세요.", style = MaterialTheme.typography.bodySmall)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("순정 클론 앱 메뉴 숨기기 (Xposed)", style = MaterialTheme.typography.bodyMedium)
+                        val hint = when {
+                            !state.settingsHideSupported -> "현재 기기의 순정 설정은 클론 앱 메뉴 숨김을 지원하지 않습니다."
+                            !state.settingsHookScoped -> "LSPosed에서 com.android.settings 스코프를 활성화하세요."
+                            else -> "설정 앱에서 순정 클론 앱 메뉴를 숨깁니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.hideClonedAppsMenu,
+                        onCheckedChange = model::setHideClonedAppsMenu,
+                        enabled = enabled && state.settingsHideSupported && state.settingsHookScoped,
+                    )
                 }
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text(if (state.loading) "확인 중" else "새로고침") }
+                var selectedUserType by remember { mutableStateOf(kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedUserType == kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE,
+                        onClick = { selectedUserType = kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE },
+                        label = { Text("CLONE") },
+                        enabled = enabled,
+                    )
+                    androidx.compose.material3.FilterChip(
+                        selected = selectedUserType == kr.stonecold.clonemanager.profiles.MANAGED_USER_TYPE,
+                        onClick = { selectedUserType = kr.stonecold.clonemanager.profiles.MANAGED_USER_TYPE },
+                        label = { Text("MANAGED") },
+                        enabled = enabled,
+                    )
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(checked = specifyName, onCheckedChange = { specifyName = it })
-                    Text("새 CLONE 이름 지정")
+                    Text("새 프로필 이름 지정")
                 }
-                if (specifyName) OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("새 CLONE 이름") }, singleLine = true)
+                if (specifyName) OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("새 프로필 이름") }, singleLine = true)
                 else Text("이름을 지정하지 않고 생성합니다.", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { model.create(if (specifyName) name.trim() else ""); name = "" }, enabled = enabled && (!specifyName || name.isNotBlank())) { Text("프로필 만들기") }
+                Button(onClick = { model.create(if (specifyName) name.trim() else "", selectedUserType); name = "" }, enabled = enabled && (!specifyName || name.isNotBlank())) { Text("프로필 만들기") }
             }
         }
         items(state.profiles, key = { it.id }) { profile ->
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp), shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${profile.name.ifBlank { "이름 없음" }} · ${profile.id}", style = MaterialTheme.typography.titleMedium)
-                    Text("${profile.type} · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
-                    if (profile.isClone && state.badgeLauncher != null) {
+                    val typeLabel = when {
+                        profile.isClone -> "CLONE"
+                        profile.isManaged -> "MANAGED"
+                        else -> profile.type
+                    }
+                    Text("$typeLabel · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
+                    if (profile.isSupportedProfile && state.badgeLauncher != null) {
                         var showColors by remember(profile.id) { mutableStateOf(false) }
                         TextButton(onClick = { showColors = !showColors }, enabled = enabled) { Text("배지 색상: ${if (profile.id in state.badgeColors) "사용자 지정" else "기본"}") }
                         if (showColors) {
@@ -201,9 +243,12 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                             }
                         }
                     }
-                    if (profile.isClone) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (profile.isSupportedProfile) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.select(profile.id); openApps() }, enabled = enabled) { Text("앱 관리") }
-                        if (profile.id in state.managed) TextButton(onClick = { model.start(profile.id) }, enabled = enabled && !profile.running) { Text("사용자 시작") }
+                        if (profile.id in state.managed) {
+                            TextButton(onClick = { model.start(profile.id) }, enabled = enabled && !profile.running) { Text("사용자 시작") }
+                            TextButton(onClick = { model.stop(profile.id) }, enabled = enabled && profile.running) { Text("사용자 중지") }
+                        }
                         if (profile.id !in state.managed) {
                             TextButton(onClick = { confirm(Confirmation("관리 대상으로 가져오기", "사용자 ${profile.id}의 앱과 데이터에 대한 관리 기능을 활성화합니다.") { model.import(profile.id) }) }, enabled = enabled) { Text("가져오기") }
                         } else {
