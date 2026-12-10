@@ -97,7 +97,7 @@ fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel)
     NavigationSuiteScaffold(navigationSuiteItems = {
         item(selected = backStack.lastOrNull() == UsersRoute, onClick = { navigate(UsersRoute) }, icon = { Icon(Icons.Default.Group, null) }, label = { Text("사용자") })
         item(selected = backStack.lastOrNull() == AppsRoute, onClick = { navigate(AppsRoute) }, icon = { Icon(Icons.Default.Apps, null) }, label = { Text("앱") })
-        item(selected = backStack.lastOrNull() == LimitsRoute, onClick = { navigate(LimitsRoute) }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("제한 설정") })
+        item(selected = backStack.lastOrNull() == LimitsRoute, onClick = { navigate(LimitsRoute) }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("설정") })
     }) {
         Column(Modifier.fillMaxSize()) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -160,27 +160,7 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                     Text("${launcher.label} 배지 색상 설정 사용 중", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 배지 색상을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("배지 색상 적용") }
                 } ?: state.detectedBadgeLauncher?.let { launcher ->
-                    Text("${launcher.label} 배지 기능을 쓰려면 LSPosed에서 ${launcher.packageName} 스코프를 활성화하세요.", style = MaterialTheme.typography.bodySmall)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("순정 클론 앱 메뉴 숨기기 (Xposed)", style = MaterialTheme.typography.bodyMedium)
-                        val hint = when {
-                            !state.settingsHideSupported -> "현재 기기의 순정 설정은 클론 앱 메뉴 숨김을 지원하지 않습니다."
-                            !state.settingsHookScoped -> "LSPosed에서 com.android.settings 스코프를 활성화하세요."
-                            else -> "설정 앱에서 순정 클론 앱 메뉴를 숨깁니다."
-                        }
-                        Text(hint, style = MaterialTheme.typography.bodySmall)
-                    }
-                    androidx.compose.material3.Switch(
-                        checked = state.hideClonedAppsMenu,
-                        onCheckedChange = model::setHideClonedAppsMenu,
-                        enabled = enabled && state.settingsHideSupported && state.settingsHookScoped,
-                    )
+                    Text("${launcher.label} 배지 기능을 쓰려면 Xposed에서 ${launcher.packageName} 스코프를 활성화하세요.", style = MaterialTheme.typography.bodySmall)
                 }
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
@@ -216,6 +196,8 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                     val typeLabel = when {
                         profile.isClone -> "CLONE"
                         profile.isManaged -> "MANAGED"
+                        profile.type == "profile.PRIVATE" -> "PRIVATE"
+                        profile.type == "full.SYSTEM" -> "SYSTEM"
                         else -> profile.type
                     }
                     Text("$typeLabel · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
@@ -376,7 +358,8 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
         }
     }
     ScreenColumn {
-        item { Text("제한 설정", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) }
+        item { Text("설정", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp)) }
+        item { Text("제한 해제", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         item {
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -429,6 +412,31 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         deleteEnabled = enabled && state.adguardBypass.kind in setOf("installed", "disabled", "pending"),
                         onInstall = { confirm(Confirmation("AdGuard 우회 모듈 설치", "사용자 1 이상에 속한 모든 앱의 IPv4 트래픽이 AdGuard와 그 뒤의 NAT OUTPUT 규칙을 건너뜁니다. 다른 NAT 기능도 영향을 받을 수 있습니다. 모듈을 설치하거나 재설치하며 재부팅 후 실행됩니다.") { model.installAdguardBypass() }) },
                         onDelete = { confirm(Confirmation("AdGuard 우회 모듈 삭제", "CloneManager가 추가한 우회 규칙을 정리하고 모듈 삭제를 예약합니다.") { model.removeAdguardBypass() }) },
+                    )
+                }
+            }
+        }
+        item { Text("추가 설정", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("순정 클론 앱 메뉴 숨기기", style = MaterialTheme.typography.titleMedium)
+                        val hint = when {
+                            !state.settingsHideSupported -> "현재 기기의 순정 설정은 클론 앱 메뉴 숨김을 지원하지 않습니다."
+                            !state.settingsHookScoped -> "Xposed에서 com.android.settings 스코프를 활성화하세요."
+                            else -> "설정 앱에서 순정 클론 앱 메뉴를 숨깁니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.hideClonedAppsMenu,
+                        onCheckedChange = model::setHideClonedAppsMenu,
+                        enabled = enabled && state.settingsHideSupported && state.settingsHookScoped,
                     )
                 }
             }
