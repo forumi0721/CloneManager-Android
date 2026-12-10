@@ -47,8 +47,12 @@ class BadgeXposed : XposedModule() {
 
     private fun installLauncher3Hook(classLoader: ClassLoader) {
         runCatching {
-            val itemClass = classLoader.loadClass("com.android.launcher3.model.data.ItemInfoWithIcon")
-            val infoClass = classLoader.loadClass("com.android.launcher3.model.data.ItemInfo")
+            val (itemClass, infoClass) = listOf("com.android.launcher3.model.data", "com.zui.launcher.model.data")
+                .firstNotNullOfOrNull { pkg ->
+                    runCatching {
+                        classLoader.loadClass("$pkg.ItemInfoWithIcon") to classLoader.loadClass("$pkg.ItemInfo")
+                    }.getOrNull()
+                } ?: return@runCatching
             val userField = infoClass.getDeclaredField("user").apply { isAccessible = true }
             val method = itemClass.getDeclaredMethod("newIcon", Context::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
             hook(method).intercept { chain ->
