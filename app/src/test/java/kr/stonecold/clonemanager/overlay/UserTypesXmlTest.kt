@@ -6,6 +6,16 @@ import org.junit.Test
 class UserTypesXmlTest {
     private val original = """<user-types version="1"><change-user-type from="android.os.usertype.profile.MANAGED" to="android.os.usertype.profile.CLONE" whenVersionLeq="0"/><profile-type name="android.os.usertype.profile.MANAGED" max-allowed-per-parent="1" vendor="keep"/><profile-type name="android.os.usertype.profile.CLONE" max-allowed-per-parent="4"/></user-types>"""
 
+    @Test fun acceptsEmptyUserTypesWithoutVersion() {
+        val xml = UserTypesXml.setCloneLimit("<user-types/>", 5)
+        assertTrue(xml.contains("android.os.usertype.profile.CLONE"))
+        assertTrue(xml.contains("max-allowed-per-parent=\"5\""))
+    }
+
+    @Test(expected = IllegalArgumentException::class) fun refusesUnexpectedRoot() {
+        UserTypesXml.setCloneLimit("<other/>", 5)
+    }
+
     @Test fun preservesMigrationAndManagedAndChangesClone() {
         val xml = UserTypesXml.setCloneLimit(original, 5)
         assertTrue(xml.contains("version=\"1\""))

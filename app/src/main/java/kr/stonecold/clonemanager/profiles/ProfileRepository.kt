@@ -96,6 +96,11 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
 
     suspend fun start(id: Int) { requireManaged(id); val result = execute(RootCommand.StartUser(id)); check(result.contains("Success", true)) { result.ifBlank { "프로필 시작을 확인할 수 없습니다." } } }
     suspend fun stop(id: Int) { requireManaged(id); val result = execute(RootCommand.StopUser(id)); check(result.contains("Success", true)) { result.ifBlank { "프로필 중지를 확인할 수 없습니다." } } }
+    suspend fun rename(id: Int, name: String, apkPath: String?): Boolean {
+        requireManaged(id)
+        val output = execute(RootCommand.RenameUser(id, name, apkPath))
+        return output.contains("IMMEDIATE")
+    }
     suspend fun install(id: Int, name: String) {
         requireManaged(id)
         execute(RootCommand.InstallExisting(id, name))

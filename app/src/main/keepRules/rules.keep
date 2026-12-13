@@ -11,3 +11,4 @@
 #   public *;
 #}
 -keep public class kr.stonecold.clonemanager.badge.BadgeXposed { *; }
+-keep class kr.stonecold.clonemanager.root.RenameUserMain { public static void main(java.lang.String[]); }

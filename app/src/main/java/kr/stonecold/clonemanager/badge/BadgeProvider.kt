@@ -2,6 +2,7 @@ package kr.stonecold.clonemanager.badge
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Intent
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -14,7 +15,10 @@ class BadgeProvider : ContentProvider() {
         val ctx = context ?: return null
         val uid = Binder.getCallingUid()
         val packages = ctx.packageManager.getPackagesForUid(uid)
-        val trustedLauncher = uid == Process.myUid() || packages?.any { pkg -> supportedBadgeLaunchers.any { it.packageName == pkg } } == true
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val home = ctx.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
+        val trustedLauncher = uid == Process.myUid() ||
+            (home != null && packages?.contains(home) == true && XposedStatus.scope.value?.contains(home) == true)
         val trustedSettings = uid == Process.myUid() || packages?.contains("com.android.settings") == true
         if (method == "hide_cloned_apps" && trustedSettings) {
             return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideClonedAppsMenu()) }

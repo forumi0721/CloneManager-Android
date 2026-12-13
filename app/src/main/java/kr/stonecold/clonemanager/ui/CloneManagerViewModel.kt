@@ -71,6 +71,7 @@ fun orderApps(apps: List<AppEntry>, installed: Set<String>): List<AppEntry> =
 data class CloneManagerUiState(
     val deviceOptimizations: List<String> = deviceOptimizations(Build.MANUFACTURER, Build.MODEL).map { it.description },
     val loading: Boolean = false,
+    val creationProgress: String? = null,
     val bulkProgress: BulkProgress? = null,
     val rootStatus: String = "확인 전",
     val profiles: List<Profile> = emptyList(),
@@ -122,7 +123,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = e.message ?: "작업에 실패했습니다.")
-            } finally { mutableState.value = mutableState.value.copy(loading = false) }
+            } finally { mutableState.value = mutableState.value.copy(loading = false, creationProgress = null) }
         }
     }
 
@@ -254,11 +255,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(selectedId = id, profileApps = repository.packages(id, true).toSet(), systemApps = system.first, disabledSystemApps = system.second)
     }
     fun create(name: String, userType: String = kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE) = operation {
+        mutableState.value = mutableState.value.copy(creationProgress = "프로필 생성 중")
         val owner = ownerId ?: error("먼저 사용자를 확인하세요.")
         val created = repository.create(owner, name, userType)
         mutableState.value = mutableState.value.copy(selectedId = created.id)
         val failures = mutableListOf<String>()
         try {
+            mutableState.value = mutableState.value.copy(creationProgress = "기본 앱 설정 중")
             val installed = repository.packages(created.id).toSet()
             for (pkg in cloneDefaultDisableCandidates(installed)) {
                 try { repository.setPackageEnabled(created.id, pkg, false) }
@@ -267,9 +270,11 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { failures.add("사전 설치 앱 확인: ${e.message}") }
+        mutableState.value = mutableState.value.copy(creationProgress = "프로필 시작 중")
         try { repository.start(created.id) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { failures.add("사용자 시작: ${e.message}") }
+        mutableState.value = mutableState.value.copy(creationProgress = "사용자 상태 확인 중")
         reload()
         mutableState.value = mutableState.value.copy(message = "사용자 ${created.id}을 만들었습니다.", error = failures.takeIf { it.isNotEmpty() }?.joinToString("\n"))
     }
@@ -309,6 +314,15 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
     fun start(id: Int) = operation { repository.start(id); reload() }
     fun stop(id: Int) = operation { repository.stop(id); reload() }
+    fun rename(id: Int, name: String) = operation {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "새 이름을 입력하세요." }
+        val immediate = repository.rename(id, trimmed, getApplication<Application>().packageCodePath)
+        reload()
+        mutableState.value = mutableState.value.copy(
+            message = if (immediate) "사용자 이름을 변경했습니다." else "이름을 저장했습니다. 재부팅 후 반영됩니다.",
+        )
+    }
     fun install(id: Int, pkg: String) = operation {
         try { repository.installAndStart(id, pkg) }
         catch (e: CancellationException) { throw e }

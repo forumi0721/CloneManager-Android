@@ -20,6 +20,7 @@ sealed interface RootCommand {
     data object MaxUsers : RootCommand
     data object MaxRunningUsers : RootCommand
     data class CreateClone(val parentId: Int, val name: String, val userType: String = "android.os.usertype.profile.CLONE") : RootCommand
+    data class RenameUser(val userId: Int, val name: String, val apkPath: String? = null) : RootCommand
     data class RemoveUser(val userId: Int) : RootCommand
     data class StopUser(val userId: Int) : RootCommand
     data class LaunchPackage(val userId: Int, val packageName: String) : RootCommand
@@ -93,6 +94,7 @@ elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; 
     RootCommand.MaxUsers -> "pm get-max-users"
     RootCommand.MaxRunningUsers -> "pm get-max-running-users"
     is RootCommand.CreateClone -> "pm create-user --profileOf ${validUser(parentId)} --user-type ${validUserType(userType)} '${validName(name)}'"
+    is RootCommand.RenameUser -> renameUser(userId, name, apkPath)
     is RootCommand.RemoveUser -> "pm remove-user --wait ${validProfile(userId)}"
     is RootCommand.StopUser -> "am stop-user -w ${validProfile(userId)}"
     is RootCommand.LaunchPackage -> "am start -W --user ${validProfile(userId)} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${validPackage(packageName)}"
@@ -164,6 +166,20 @@ chmod 755 "${'$'}work/aapt2"
 "${'$'}work/aapt2" dump resources '$directory/overlay.apk'
 "${'$'}work/aapt2" dump xmltree --file AndroidManifest.xml '$directory/overlay.apk'
 "${'$'}work/aapt2" dump xmltree --file res/xml/config_user_types.xml '$directory/overlay.apk'
+"""
+}
+
+private fun renameUser(userId: Int, name: String, apkPath: String?): String {
+    val id = validProfile(userId)
+    val safeName = validName(name)
+    val escapedXml = safeName.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;")
+    val appProcessAttempt = if (!apkPath.isNullOrBlank()) {
+        val safeApk = apkPath.replace("'", "'\"'\"'")
+        "if CLASSPATH='$safeApk' app_process /system/bin kr.stonecold.clonemanager.root.RenameUserMain $id '$safeName' 2>/dev/null; then exit 0; fi\n"
+    } else ""
+    return """${appProcessAttempt}xml=/data/system/users/$id.xml
+[ -f "${'$'}xml" ] || { echo 'User XML not found'; exit 1; }
+sed -i -E "s|<name>.*</name>|<name>$escapedXml</name>|" "${'$'}xml" && echo "REBOOT_REQUIRED"
 """
 }
 

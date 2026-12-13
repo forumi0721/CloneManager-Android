@@ -8,7 +8,9 @@ val supportedBadgeLaunchers = listOf(
 )
 
 fun availableBadgeLauncher(home: String?, scope: Set<String>?): BadgeLauncher? =
-    supportedBadgeLaunchers.firstOrNull { it.packageName == home && scope?.contains(it.packageName) == true }
+    home?.takeIf { scope?.contains(it) == true }?.let { name ->
+        supportedBadgeLaunchers.firstOrNull { it.packageName == name } ?: BadgeLauncher(name, name)
+    }
 
 fun detectedBadgeLauncher(home: String?): BadgeLauncher? =
     supportedBadgeLaunchers.firstOrNull { it.packageName == home }

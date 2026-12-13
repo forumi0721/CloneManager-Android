@@ -16,7 +16,7 @@ object UserTypesXml {
         val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
         val document = factory.newDocumentBuilder().parse(InputSource(StringReader(source)))
         val root = document.documentElement
-        require(root.tagName == "user-types" && root.hasAttribute("version")) { "Unknown user types XML" }
+        require(root.tagName == "user-types") { "Unknown user types XML" }
         val nodes = root.getElementsByTagName("profile-type")
         val clones = (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
             .filter { it.parentNode == root && it.getAttribute("name") == "android.os.usertype.profile.CLONE" }
