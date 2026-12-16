@@ -212,11 +212,11 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                         TextButton(onClick = { showColors = !showColors }, enabled = enabled) { Text("배지 색상: ${if (profile.id in state.badgeColors) "사용자 지정" else "기본"}") }
                         if (showColors) {
                             val choices = listOf(
-                                "빨강" to 0xffc62828.toInt(), "분홍" to 0xffad1457.toInt(),
-                                "보라" to 0xff7542a8.toInt(), "남색" to 0xff3949ab.toInt(),
-                                "파랑" to 0xff1976d2.toInt(), "청록" to 0xff007c91.toInt(),
-                                "초록" to 0xff008577.toInt(), "연두" to 0xff558b2f.toInt(),
-                                "주황" to 0xffb45a00.toInt(), "갈색" to 0xff795548.toInt(),
+                                "빨강" to 0xffc62828.toInt(), "파랑" to 0xff1976d2.toInt(),
+                                "초록" to 0xff008577.toInt(), "주황" to 0xffb45a00.toInt(),
+                                "보라" to 0xff7542a8.toInt(), "청록" to 0xff007c91.toInt(),
+                                "분홍" to 0xffad1457.toInt(), "연두" to 0xff558b2f.toInt(),
+                                "남색" to 0xff3949ab.toInt(), "갈색" to 0xff795548.toInt(),
                                 "회색" to 0xff546e7a.toInt(),
                             )
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -317,7 +317,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.start(selected) }, enabled = enabled) { Text("시작") }
                         OutlinedButton(onClick = { model.stop(selected) }, enabled = enabled) { Text("중지") }
-                        TextButton(onClick = { confirm(Confirmation("Google 패키지 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installGoogle(selected) }) }, enabled = enabled) { Text("Google 설치") }
+                        TextButton(onClick = { confirm(Confirmation("프로필 최적화", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.optimizeProfile(selected) }) }, enabled = enabled) { Text("프로필 최적화") }
                         TextButton(onClick = { confirm(Confirmation("기기별 최적화", "사용자 ${selected}에 적용합니다:\n" + state.deviceOptimizations.joinToString("\n")) { model.optimizeDevice(selected) }) }, enabled = enabled && state.deviceOptimizations.isNotEmpty()) { Text("기기별 최적화") }
                     }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
@@ -472,11 +472,12 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
         item { Text("추가 설정", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
         item {
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
                     Column(Modifier.weight(1f)) {
                         Text("순정 클론 앱 메뉴 숨기기", style = MaterialTheme.typography.titleMedium)
                         val hint = when {
@@ -491,6 +492,27 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         onCheckedChange = model::setHideClonedAppsMenu,
                         enabled = enabled && state.settingsHideSupported && state.settingsHookScoped,
                     )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("런처에서 설정 앱 숨기기", style = MaterialTheme.typography.titleMedium)
+                        val hint = if (state.badgeLauncher != null) {
+                            "런처에서 클론 프로필의 설정(Settings) 앱을 숨깁니다."
+                        } else {
+                            "Xposed 모듈이 활성화되어 있어야 사용할 수 있습니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.hideLauncherSettings,
+                        onCheckedChange = model::setHideLauncherSettings,
+                        enabled = enabled && state.badgeLauncher != null,
+                    )
+                }
                 }
             }
         }

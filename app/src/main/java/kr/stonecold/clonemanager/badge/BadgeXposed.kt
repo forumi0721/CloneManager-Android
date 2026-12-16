@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
@@ -29,6 +30,8 @@ class BadgeXposed : XposedModule() {
             implementation.itemPackage?.let { installBadgeHook(param.classLoader, param.packageName, implementation.name, it) }
         }
         if (param.packageName == "com.android.settings") installSettingsHook(param.classLoader)
+        installUserBadgedIconHook(param.classLoader, param.packageName)
+        installLauncherHideSettingsHook(param.classLoader, param.packageName)
     }
 
     private fun installMultipleCloneHook(classLoader: ClassLoader, packageName: String, implementation: String, matcherClass: String) {
@@ -107,12 +110,8 @@ class BadgeXposed : XposedModule() {
                     val bitmap = bitmapField.get(item)
                     val flags = flagsField.getInt(bitmap)
                     if (flags and 4 == 0) return@runCatching
-                    val serial = context.getSystemService(UserManager::class.java).getSerialNumberForUser(user)
-                    if (serial < 0) return@runCatching
-                    val response = context.contentResolver.call(Uri.parse("content://kr.stonecold.clonemanager.badge"), "color", null,
-                        Bundle().apply { putInt("id", id); putLong("serial", serial) }) ?: return@runCatching
-                    if (!response.containsKey("color")) return@runCatching
-                    val badge = ColorBadge(response.getInt("color"))
+                    val color = queryBadgeColor(context, user) ?: return@runCatching
+                    val badge = ColorBadge(color)
                     if (setter != null) setter.invoke(result, badge) else {
                         badge.callback = result as? Drawable.Callback
                         badgeField!!.set(result, badge)
@@ -124,6 +123,97 @@ class BadgeXposed : XposedModule() {
             Log.i("CloneManager", "$implementation badge hook installed: $packageName")
         }.onFailure { Log.w("CloneManager", "$implementation badge hook unavailable: $packageName", it) }
     }
+
+    private fun installUserBadgedIconHook(classLoader: ClassLoader, packageName: String) {
+        if (packageName != "com.android.settings" && !packageName.contains("launcher", ignoreCase = true)) return
+        val pmClass = runCatching { classLoader.loadClass("android.app.ApplicationPackageManager") }.getOrNull() ?: return
+        runCatching {
+            val contextField = pmClass.getDeclaredField("mContext").apply { isAccessible = true }
+            val method = pmClass.getDeclaredMethod("getUserBadgedIcon", Drawable::class.java, UserHandle::class.java).apply { isAccessible = true }
+            hook(method).intercept { chain ->
+                val result = chain.proceed() as? Drawable ?: return@intercept null
+                val pm = chain.thisObject ?: return@intercept result
+                val context = runCatching { contextField.get(pm) as? Context }.getOrNull() ?: return@intercept result
+                val icon = chain.args[0] as? Drawable ?: return@intercept result
+                val user = chain.args[1] as? UserHandle ?: return@intercept result
+                val color = queryBadgeColor(context, user) ?: return@intercept result
+                BadgedIconDrawable(icon, ColorBadge(color))
+            }
+            Log.i("CloneManager", "UserBadgedIcon hook installed: $packageName")
+        }.onFailure { Log.w("CloneManager", "UserBadgedIcon hook unavailable: $packageName", it) }
+    }
+
+    private fun installLauncherHideSettingsHook(classLoader: ClassLoader, packageName: String) {
+        if (!packageName.contains("launcher", ignoreCase = true)) return
+        val launcherAppsClass = runCatching { classLoader.loadClass("android.content.pm.LauncherApps") }.getOrNull() ?: return
+        runCatching {
+            val contextField = launcherAppsClass.getDeclaredField("mContext").apply { isAccessible = true }
+            val method = launcherAppsClass.getDeclaredMethod("getActivityList", String::class.java, UserHandle::class.java).apply { isAccessible = true }
+            hook(method).intercept { chain ->
+                val result = chain.proceed() as? List<*> ?: return@intercept null
+                val user = chain.args[1] as? UserHandle ?: return@intercept result
+                if (user.hashCode() <= 0) return@intercept result
+                val instance = chain.thisObject ?: return@intercept result
+                val context = runCatching { contextField.get(instance) as? Context }.getOrNull() ?: return@intercept result
+                val shouldHide = runCatching {
+                    val response = context.contentResolver.call(
+                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "hide_launcher_settings",
+                        null,
+                        null,
+                    ) ?: return@runCatching false
+                    response.getBoolean("hide", false)
+                }.getOrDefault(false)
+                if (!shouldHide) return@intercept result
+                result.filterNot { info ->
+                    val component = runCatching {
+                        info?.javaClass?.getMethod("getComponentName")?.invoke(info) as? android.content.ComponentName
+                    }.getOrNull()
+                    component?.packageName == "com.android.settings"
+                }
+            }
+            Log.i("CloneManager", "Launcher hide settings hook installed: $packageName")
+        }.onFailure { Log.w("CloneManager", "Launcher hide settings hook unavailable: $packageName", it) }
+    }
+
+    private fun queryBadgeColor(context: Context, user: UserHandle): Int? {
+        val id = user.hashCode()
+        if (id <= 0) return null
+        val serial = context.getSystemService(UserManager::class.java).getSerialNumberForUser(user)
+        if (serial < 0) return null
+        val response = context.contentResolver.call(
+            Uri.parse("content://kr.stonecold.clonemanager.badge"),
+            "color",
+            null,
+            Bundle().apply { putInt("id", id); putLong("serial", serial) },
+        ) ?: return null
+        return if (response.containsKey("color")) response.getInt("color") else null
+    }
+}
+
+private class BadgedIconDrawable(
+    private val base: Drawable,
+    private val badge: Drawable,
+) : Drawable() {
+    override fun onBoundsChange(bounds: Rect) {
+        base.bounds = bounds
+        val size = (minOf(bounds.width(), bounds.height()) * 0.44f).toInt().coerceAtLeast(1)
+        badge.setBounds(bounds.right - size, bounds.bottom - size, bounds.right, bounds.bottom)
+    }
+
+    override fun draw(canvas: Canvas) {
+        base.draw(canvas)
+        badge.draw(canvas)
+    }
+
+    override fun getIntrinsicWidth(): Int = base.intrinsicWidth
+    override fun getIntrinsicHeight(): Int = base.intrinsicHeight
+    override fun setAlpha(alpha: Int) { base.alpha = alpha; badge.alpha = alpha }
+    @Deprecated("Deprecated in Android") override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        base.colorFilter = colorFilter
+        badge.colorFilter = colorFilter
+    }
+    @Deprecated("Deprecated in Android") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
 
 private class ColorBadge(private val color: Int) : Drawable() {

@@ -23,6 +23,9 @@ class BadgeProvider : ContentProvider() {
         if (method == "hide_cloned_apps" && trustedSettings) {
             return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideClonedAppsMenu()) }
         }
+        if (method == "hide_launcher_settings" && trustedLauncher) {
+            return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideLauncherSettings()) }
+        }
         if (!trustedLauncher || method != "color") return null
         val id = extras?.getInt("id", -1) ?: return null
         val serial = extras.getLong("serial", -1)

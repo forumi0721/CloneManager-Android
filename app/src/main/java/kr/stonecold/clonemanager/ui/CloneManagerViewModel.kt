@@ -94,6 +94,7 @@ data class CloneManagerUiState(
     val settingsHideSupported: Boolean = false,
     val settingsHookScoped: Boolean = false,
     val hideClonedAppsMenu: Boolean = false,
+    val hideLauncherSettings: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -184,12 +185,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         }
         val settingsHookScoped = XposedStatus.scope.value?.contains(SETTINGS_PACKAGE) == true
         val hideClonedAppsMenu = withContext(Dispatchers.IO) { badgeStore.isHideClonedAppsMenu() }
+        val hideLauncherSettings = withContext(Dispatchers.IO) { badgeStore.isHideLauncherSettings() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
-            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu)
+            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -232,6 +234,14 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(
             hideClonedAppsMenu = hide,
             message = if (hide) "순정 설정의 클론 앱 메뉴를 숨깁니다. 설정 앱을 다시 열면 적용됩니다." else "순정 설정의 클론 앱 메뉴 숨김을 해제했습니다.",
+        )
+    }
+
+    fun setHideLauncherSettings(hide: Boolean) = operation {
+        withContext(Dispatchers.IO) { badgeStore.setHideLauncherSettings(hide) }
+        mutableState.value = mutableState.value.copy(
+            hideLauncherSettings = hide,
+            message = if (hide) "런처에서 클론 프로필의 설정 앱을 숨깁니다. 런처를 다시 시작하면 적용됩니다." else "런처에서 클론 프로필의 설정 앱 숨김을 해제했습니다.",
         )
     }
 
@@ -365,11 +375,15 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         repository.optimize(id, optimizations.map { it.command(id) })
         mutableState.value = mutableState.value.copy(message = "사용자 $id 기기별 최적화를 적용했습니다.\n" + optimizations.joinToString("\n") { it.description })
     }
-    fun installGoogle(id: Int) = operation {
-        val results = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->
+    fun optimizeProfile(id: Int) = operation {
+        val installResults = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->
             try { repository.install(id, pkg); "$pkg: 설치됨" } catch (e: CancellationException) { throw e } catch (e: Exception) { "$pkg: ${e.message ?: "실패"}" }
         }
+        val disabledCoreApps = repository.disabledPackages(id).filter { it in corePackages }
+        val enableResults = disabledCoreApps.map { pkg ->
+            try { repository.setPackageEnabled(id, pkg, true); "$pkg: 활성화됨" } catch (e: CancellationException) { throw e } catch (e: Exception) { "$pkg: ${e.message ?: "실패"}" }
+        }
         reload()
-        mutableState.value = mutableState.value.copy(message = results.joinToString("\n"))
+        mutableState.value = mutableState.value.copy(message = (installResults + enableResults).joinToString("\n"))
     }
 }

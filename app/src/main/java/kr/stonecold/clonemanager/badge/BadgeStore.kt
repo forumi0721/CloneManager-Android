@@ -20,4 +20,8 @@ class BadgeStore(context: Context) {
     fun setHideClonedAppsMenu(hide: Boolean) {
         check(prefs.edit().putBoolean("hide_cloned_apps_menu", hide).commit()) { "설정을 저장하지 못했습니다." }
     }
+    fun isHideLauncherSettings(): Boolean = prefs.getBoolean("hide_launcher_settings", false)
+    fun setHideLauncherSettings(hide: Boolean) {
+        check(prefs.edit().putBoolean("hide_launcher_settings", hide).commit()) { "설정을 저장하지 못했습니다." }
+    }
 }
