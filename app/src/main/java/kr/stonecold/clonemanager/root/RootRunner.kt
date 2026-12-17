@@ -1,5 +1,6 @@
 package kr.stonecold.clonemanager.root
 
+import java.io.File
 import java.io.InputStream
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -15,7 +16,7 @@ interface RootRunner {
 
 class SuRootRunner internal constructor(
     private val timeoutMillis: Long = 20_000,
-    private val launch: (String) -> Process = { command -> ProcessBuilder("su", "-c", command).start() },
+    private val launch: (String) -> Process = { command -> ProcessBuilder(resolveSuBinary(), "-c", command).start() },
 ) : RootRunner {
     override suspend fun run(command: RootCommand): RootResult = withContext(Dispatchers.IO) {
         val process = try {
@@ -57,5 +58,20 @@ class SuRootRunner internal constructor(
         return result.toString()
     }
 
-    private companion object { const val MAX_OUTPUT_CHARS = 4 * 1024 * 1024 }
+    private companion object {
+        const val MAX_OUTPUT_CHARS = 4 * 1024 * 1024
+
+        fun resolveSuBinary(): String {
+            val candidates = listOf(
+                "/debug_ramdisk/su",
+                "/sbin/su",
+                "/system/xbin/su",
+                "/system/bin/su",
+            )
+            return candidates.firstOrNull { path ->
+                val file = File(path)
+                file.exists() && file.canExecute()
+            } ?: "su"
+        }
+    }
 }

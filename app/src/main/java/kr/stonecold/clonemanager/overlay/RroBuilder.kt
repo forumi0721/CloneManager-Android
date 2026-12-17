@@ -10,7 +10,10 @@ import kr.stonecold.clonemanager.root.RootRunner
 import kr.stonecold.clonemanager.root.SuRootRunner
 
 const val OVERLAY_PACKAGE = "kr.stonecold.clonemanager.overlay"
-private const val AAPT_SHA256 = "f65d35d16c3ba766f9ea29edb15c2cf1696801b891c74ad2ec7190cfcd563e49"
+private val AAPT_SHA256_BY_ABI = mapOf(
+    "arm64-v8a" to "f65d35d16c3ba766f9ea29edb15c2cf1696801b891c74ad2ec7190cfcd563e49",
+    "x86_64" to "5961a3ca59b794e4566e30d2718a8a2ac42a44531aea1af32ca1767d8f5b6c64",
+)
 
 data class Limits(val totalUsers: Int, val runningUsers: Int, val cloneProfiles: Int) {
     init {
@@ -20,15 +23,17 @@ data class Limits(val totalUsers: Int, val runningUsers: Int, val cloneProfiles:
 
 class RroBuilder(private val context: Context, private val root: RootRunner = SuRootRunner()) {
     suspend fun build(limits: Limits): File {
-        check("arm64-v8a" in Build.SUPPORTED_ABIS) { "이 기기의 CPU는 아직 지원하지 않습니다." }
+        val abi = Build.SUPPORTED_ABIS.firstOrNull { it in AAPT_SHA256_BY_ABI }
+            ?: error("이 기기의 CPU는 아직 지원하지 않습니다.")
+        val expectedSha256 = AAPT_SHA256_BY_ABI.getValue(abi)
         val dir = File(context.cacheDir, "rro-${UUID.randomUUID().toString().replace("-", "")}")
         check(dir.mkdirs()) { "작업 디렉터리를 만들 수 없습니다." }
         val xml = File(dir, "res/xml").apply { check(mkdirs()) }
         val values = File(dir, "res/values").apply { check(mkdirs()) }
         try {
             val aapt = File(dir, "aapt2")
-            context.assets.open("toolchain/arm64-v8a/aapt2").use { input -> aapt.outputStream().use(input::copyTo) }
-            check(aapt.inputStream().use { stream -> MessageDigest.getInstance("SHA-256").digest(stream.readBytes()).joinToString("") { "%02x".format(it) } } == AAPT_SHA256) { "리소스 도구 무결성 검사에 실패했습니다." }
+            context.assets.open("toolchain/$abi/aapt2").use { input -> aapt.outputStream().use(input::copyTo) }
+            check(aapt.inputStream().use { stream -> MessageDigest.getInstance("SHA-256").digest(stream.readBytes()).joinToString("") { "%02x".format(it) } } == expectedSha256) { "리소스 도구 무결성 검사에 실패했습니다." }
             val lookup = root.run(RootCommand.LookupUserTypes(dir, context.cacheDir))
             check(lookup.exitCode == 0 && !lookup.timedOut) { "사용자 유형 리소스를 확인할 수 없습니다." }
             val resourceId = parseUserTypesResourceId(lookup.output) ?: error("사용자 유형 리소스 ID를 확인할 수 없습니다.")
