@@ -174,28 +174,30 @@ class BadgeXposed : XposedModule() {
 
     private fun installLauncherMergeWorkTabHook(classLoader: ClassLoader, packageName: String) {
         if (!packageName.contains("launcher", ignoreCase = true)) return
-        val containerClass = runCatching {
-            classLoader.loadClass("com.android.launcher3.allapps.ActivityAllAppsContainerView")
+        val managerClass = runCatching {
+            classLoader.loadClass("com.android.launcher3.allapps.WorkProfileManager")
         }.getOrNull() ?: return
         runCatching {
-            val method = containerClass.getDeclaredMethod("rebindAdapters", Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+            val method = managerClass.getDeclaredMethod("getMatcher").apply { isAccessible = true }
+            val allAppsField = runCatching { managerClass.getDeclaredField("mAllApps").apply { isAccessible = true } }.getOrNull()
+            val contextField = runCatching { managerClass.getDeclaredField("mContext").apply { isAccessible = true } }.getOrNull()
             hook(method).intercept { chain ->
-                if (chain.args[0] == true) {
-                    val context = (chain.thisObject as? android.view.View)?.context
-                    val shouldMerge = if (context != null) {
-                        runCatching {
-                            val response = context.contentResolver.call(
-                                Uri.parse("content://kr.stonecold.clonemanager.badge"),
-                                "merge_launcher_work_tab",
-                                null,
-                                null,
-                            ) ?: return@runCatching false
-                            response.getBoolean("merge", false)
-                        }.getOrDefault(false)
-                    } else false
-                    if (shouldMerge) return@intercept chain.proceed(arrayOf(false))
-                }
-                chain.proceed()
+                val result = chain.proceed()
+                val instance = chain.thisObject ?: return@intercept result
+                val context = runCatching {
+                    (contextField?.get(instance) as? Context)
+                        ?: (allAppsField?.get(instance) as? android.view.View)?.context
+                }.getOrNull() ?: return@intercept result
+                val shouldMerge = runCatching {
+                    val response = context.contentResolver.call(
+                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "merge_launcher_work_tab",
+                        null,
+                        null,
+                    ) ?: return@runCatching false
+                    response.getBoolean("merge", false)
+                }.getOrDefault(false)
+                if (shouldMerge) java.util.function.Predicate<Any?> { false } else result
             }
             Log.i("CloneManager", "Launcher merge work tab hook installed: $packageName")
         }.onFailure { Log.w("CloneManager", "Launcher merge work tab hook unavailable: $packageName", it) }
