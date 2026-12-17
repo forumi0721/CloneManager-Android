@@ -193,7 +193,7 @@ class BadgeXposed : XposedModule() {
                             response.getBoolean("merge", false)
                         }.getOrDefault(false)
                     } else false
-                    if (shouldMerge) chain.args[0] = false
+                    if (shouldMerge) return@intercept chain.proceed(arrayOf(false))
                 }
                 chain.proceed()
             }
