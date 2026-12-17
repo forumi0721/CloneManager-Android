@@ -513,6 +513,26 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         enabled = enabled && state.badgeLauncher != null,
                     )
                 }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("런처에서 직장 앱 탭 합치기", style = MaterialTheme.typography.titleMedium)
+                        val hint = if (state.badgeLauncher != null) {
+                            "런처 앱 서랍의 개인/직장 탭을 하나로 합칩니다."
+                        } else {
+                            "Xposed 모듈이 활성화되어 있어야 사용할 수 있습니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.mergeLauncherWorkTab,
+                        onCheckedChange = model::setMergeLauncherWorkTab,
+                        enabled = enabled && state.badgeLauncher != null,
+                    )
+                }
                 }
             }
         }

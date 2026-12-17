@@ -32,6 +32,7 @@ class BadgeXposed : XposedModule() {
         if (param.packageName == "com.android.settings") installSettingsHook(param.classLoader)
         installUserBadgedIconHook(param.classLoader, param.packageName)
         installLauncherHideSettingsHook(param.classLoader, param.packageName)
+        installLauncherMergeWorkTabHook(param.classLoader, param.packageName)
     }
 
     private fun installMultipleCloneHook(classLoader: ClassLoader, packageName: String, implementation: String, matcherClass: String) {
@@ -90,8 +91,6 @@ class BadgeXposed : XposedModule() {
             val infoClass = classLoader.loadClass("$itemPackage.ItemInfo")
             val userField = infoClass.getDeclaredField("user").apply { isAccessible = true }
             val method = itemClass.getDeclaredMethod("newIcon", Context::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
-            val bitmapField = itemClass.getField("bitmap")
-            val flagsField = bitmapField.type.getDeclaredField("flags").apply { isAccessible = true }
             val drawableClass = method.returnType
             val setter = runCatching { drawableClass.getMethod("setBadge", Drawable::class.java) }.getOrNull()
             val badgeField = if (setter == null) runCatching {
@@ -107,9 +106,6 @@ class BadgeXposed : XposedModule() {
                     val user = userField.get(item) as? UserHandle ?: return@runCatching
                     val id = user.hashCode()
                     if (id <= 0 || result == null) return@runCatching
-                    val bitmap = bitmapField.get(item)
-                    val flags = flagsField.getInt(bitmap)
-                    if (flags and 4 == 0) return@runCatching
                     val color = queryBadgeColor(context, user) ?: return@runCatching
                     val badge = ColorBadge(color)
                     if (setter != null) setter.invoke(result, badge) else {
@@ -174,6 +170,35 @@ class BadgeXposed : XposedModule() {
             }
             Log.i("CloneManager", "Launcher hide settings hook installed: $packageName")
         }.onFailure { Log.w("CloneManager", "Launcher hide settings hook unavailable: $packageName", it) }
+    }
+
+    private fun installLauncherMergeWorkTabHook(classLoader: ClassLoader, packageName: String) {
+        if (!packageName.contains("launcher", ignoreCase = true)) return
+        val containerClass = runCatching {
+            classLoader.loadClass("com.android.launcher3.allapps.ActivityAllAppsContainerView")
+        }.getOrNull() ?: return
+        runCatching {
+            val method = containerClass.getDeclaredMethod("rebindAdapters", Boolean::class.javaPrimitiveType).apply { isAccessible = true }
+            hook(method).intercept { chain ->
+                if (chain.args[0] == true) {
+                    val context = (chain.thisObject as? android.view.View)?.context
+                    val shouldMerge = if (context != null) {
+                        runCatching {
+                            val response = context.contentResolver.call(
+                                Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                                "merge_launcher_work_tab",
+                                null,
+                                null,
+                            ) ?: return@runCatching false
+                            response.getBoolean("merge", false)
+                        }.getOrDefault(false)
+                    } else false
+                    if (shouldMerge) chain.args[0] = false
+                }
+                chain.proceed()
+            }
+            Log.i("CloneManager", "Launcher merge work tab hook installed: $packageName")
+        }.onFailure { Log.w("CloneManager", "Launcher merge work tab hook unavailable: $packageName", it) }
     }
 
     private fun queryBadgeColor(context: Context, user: UserHandle): Int? {

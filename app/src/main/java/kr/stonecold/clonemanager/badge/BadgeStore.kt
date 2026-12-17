@@ -24,4 +24,8 @@ class BadgeStore(context: Context) {
     fun setHideLauncherSettings(hide: Boolean) {
         check(prefs.edit().putBoolean("hide_launcher_settings", hide).commit()) { "설정을 저장하지 못했습니다." }
     }
+    fun isMergeLauncherWorkTab(): Boolean = prefs.getBoolean("merge_launcher_work_tab", false)
+    fun setMergeLauncherWorkTab(merge: Boolean) {
+        check(prefs.edit().putBoolean("merge_launcher_work_tab", merge).commit()) { "설정을 저장하지 못했습니다." }
+    }
 }

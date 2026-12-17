@@ -95,6 +95,7 @@ data class CloneManagerUiState(
     val settingsHookScoped: Boolean = false,
     val hideClonedAppsMenu: Boolean = false,
     val hideLauncherSettings: Boolean = false,
+    val mergeLauncherWorkTab: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -186,12 +187,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val settingsHookScoped = XposedStatus.scope.value?.contains(SETTINGS_PACKAGE) == true
         val hideClonedAppsMenu = withContext(Dispatchers.IO) { badgeStore.isHideClonedAppsMenu() }
         val hideLauncherSettings = withContext(Dispatchers.IO) { badgeStore.isHideLauncherSettings() }
+        val mergeLauncherWorkTab = withContext(Dispatchers.IO) { badgeStore.isMergeLauncherWorkTab() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
-            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings)
+            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, mergeLauncherWorkTab = mergeLauncherWorkTab)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -242,6 +244,14 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(
             hideLauncherSettings = hide,
             message = if (hide) "런처에서 클론 프로필의 설정 앱을 숨깁니다. 런처를 다시 시작하면 적용됩니다." else "런처에서 클론 프로필의 설정 앱 숨김을 해제했습니다.",
+        )
+    }
+
+    fun setMergeLauncherWorkTab(merge: Boolean) = operation {
+        withContext(Dispatchers.IO) { badgeStore.setMergeLauncherWorkTab(merge) }
+        mutableState.value = mutableState.value.copy(
+            mergeLauncherWorkTab = merge,
+            message = if (merge) "런처에서 직장 앱 탭을 하나로 합칩니다. 런처를 다시 시작하면 적용됩니다." else "런처에서 직장 앱 탭 분리를 다시 사용합니다.",
         )
     }
 

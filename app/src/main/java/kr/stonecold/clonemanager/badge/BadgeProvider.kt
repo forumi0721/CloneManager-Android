@@ -26,6 +26,9 @@ class BadgeProvider : ContentProvider() {
         if (method == "hide_launcher_settings" && trustedLauncher) {
             return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideLauncherSettings()) }
         }
+        if (method == "merge_launcher_work_tab" && trustedLauncher) {
+            return Bundle().apply { putBoolean("merge", BadgeStore(ctx).isMergeLauncherWorkTab()) }
+        }
         if (!trustedLauncher || method != "color") return null
         val id = extras?.getInt("id", -1) ?: return null
         val serial = extras.getLong("serial", -1)
