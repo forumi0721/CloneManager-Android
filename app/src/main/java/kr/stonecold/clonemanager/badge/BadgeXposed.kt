@@ -142,6 +142,7 @@ class BadgeXposed : XposedModule() {
     private fun installLauncherHideSettingsHook(classLoader: ClassLoader, packageName: String) {
         if (!packageName.contains("launcher", ignoreCase = true)) return
         val launcherAppsClass = runCatching { classLoader.loadClass("android.content.pm.LauncherApps") }.getOrNull() ?: return
+        val lastHide = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
         runCatching {
             val contextField = launcherAppsClass.getDeclaredField("mContext").apply { isAccessible = true }
             val method = launcherAppsClass.getDeclaredMethod("getActivityList", String::class.java, UserHandle::class.java).apply { isAccessible = true }
@@ -157,9 +158,9 @@ class BadgeXposed : XposedModule() {
                         "hide_launcher_settings",
                         null,
                         null,
-                    ) ?: return@runCatching false
-                    response.getBoolean("hide", false)
-                }.getOrDefault(false)
+                    ) ?: return@runCatching lastHide.get() ?: false
+                    response.getBoolean("hide", false).also { lastHide.set(it) }
+                }.getOrDefault(lastHide.get() ?: false)
                 if (!shouldHide) return@intercept result
                 result.filterNot { info ->
                     val component = runCatching {
@@ -177,6 +178,7 @@ class BadgeXposed : XposedModule() {
         val managerClass = runCatching {
             classLoader.loadClass("com.android.launcher3.allapps.WorkProfileManager")
         }.getOrNull() ?: return
+        val lastMerge = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
         runCatching {
             val method = managerClass.getDeclaredMethod("getMatcher").apply { isAccessible = true }
             val allAppsField = runCatching { managerClass.getDeclaredField("mAllApps").apply { isAccessible = true } }.getOrNull()
@@ -194,9 +196,9 @@ class BadgeXposed : XposedModule() {
                         "merge_launcher_work_tab",
                         null,
                         null,
-                    ) ?: return@runCatching false
-                    response.getBoolean("merge", false)
-                }.getOrDefault(false)
+                    ) ?: return@runCatching lastMerge.get() ?: false
+                    response.getBoolean("merge", false).also { lastMerge.set(it) }
+                }.getOrDefault(lastMerge.get() ?: false)
                 if (shouldMerge) java.util.function.Predicate<Any?> { false } else result
             }
             Log.i("CloneManager", "Launcher merge work tab hook installed: $packageName")

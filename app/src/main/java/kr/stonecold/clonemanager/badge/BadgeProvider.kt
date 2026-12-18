@@ -17,8 +17,9 @@ class BadgeProvider : ContentProvider() {
         val packages = ctx.packageManager.getPackagesForUid(uid)
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val home = ctx.packageManager.resolveActivity(homeIntent, 0)?.activityInfo?.packageName
+        val scope = XposedStatus.scope.value
         val trustedLauncher = uid == Process.myUid() ||
-            (home != null && packages?.contains(home) == true && XposedStatus.scope.value?.contains(home) == true)
+            (home != null && packages?.contains(home) == true && (scope == null || scope.contains(home)))
         val trustedSettings = uid == Process.myUid() || packages?.contains("com.android.settings") == true
         if (method == "hide_cloned_apps" && trustedSettings) {
             return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideClonedAppsMenu()) }
