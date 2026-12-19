@@ -166,8 +166,8 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                 Text("소유자와 CLONE · MANAGED 프로필을 관리합니다.", style = MaterialTheme.typography.bodyMedium)
                 state.badgeLauncher?.let { launcher ->
                     Text("${launcher.label} Xposed 범위 선택됨 · 배지 적용은 런처 호환성에 따라 다릅니다", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 런처 설정을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("런처 설정 적용") }
                 }
+                LauncherRestartButton(state, model, confirm)
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text(if (state.loading) "확인 중" else "새로고침") }
@@ -292,6 +292,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
         item {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("앱 복제", style = MaterialTheme.typography.headlineMedium)
+                OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text("앱 목록 새로고침") }
                 var showUserMenu by remember { mutableStateOf(false) }
                 Box {
                     val current = profiles.firstOrNull { it.id == selected }
@@ -470,6 +471,7 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
             }
         }
         item { Text("추가 설정", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) }
+        item { Column(Modifier.padding(horizontal = 20.dp)) { LauncherRestartButton(state, model, confirm) } }
         item {
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -557,6 +559,15 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
             }
         }
     }
+}
+
+@Composable
+private fun LauncherRestartButton(state: CloneManagerUiState, model: CloneManagerViewModel, confirm: (Confirmation) -> Unit) {
+    val home = state.currentHome
+    OutlinedButton(
+        onClick = { confirm(Confirmation("런처 재기동", "현재 기본 런처($home)를 종료합니다. 홈 화면으로 돌아가면 다시 실행됩니다.") { model.refreshLauncher() }) },
+        enabled = !state.loading && state.rootStatus == "사용 가능" && home != null,
+    ) { Text("런처 재기동") }
 }
 
 @Composable

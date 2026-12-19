@@ -78,6 +78,7 @@ data class CloneManagerUiState(
     val badgeColors: Map<Int, Int> = emptyMap(),
     val badgeLauncher: BadgeLauncher? = null,
     val detectedBadgeLauncher: BadgeLauncher? = null,
+    val currentHome: String? = null,
     val managed: Set<Int> = emptySet(),
     val selectedId: Int? = null,
     val ownerApps: List<AppEntry> = emptyList(),
@@ -191,7 +192,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val mergeLauncherWorkTab = withContext(Dispatchers.IO) { badgeStore.isMergeLauncherWorkTab() }
         val showAllLauncherClones = withContext(Dispatchers.IO) { badgeStore.isShowAllLauncherClones() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
-        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), managed = managed,
+        mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), currentHome = currentHome, managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
@@ -274,9 +275,11 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     }
 
     fun refreshLauncher() = operation {
-        val result = root.run(RootCommand.RestartLauncher(ownerId ?: error("기본 사용자를 확인할 수 없습니다."), mutableState.value.badgeLauncher?.packageName ?: error("지원하는 런처가 아닙니다.")))
+        val owner = ownerId ?: error("기본 사용자를 확인할 수 없습니다.")
+        val home = repository.activeHome(owner) ?: error("현재 기본 런처를 확인할 수 없습니다.")
+        val result = root.run(RootCommand.RestartLauncher(owner, home))
         check(result.exitCode == 0) { result.error.ifBlank { "런처를 다시 시작하지 못했습니다." } }
-        mutableState.value = mutableState.value.copy(message = "런처를 다시 시작했습니다.")
+        mutableState.value = mutableState.value.copy(message = "런처를 종료했습니다. 홈 화면으로 돌아가면 다시 실행됩니다.")
     }
 
     fun refresh() = operation { reload() }
