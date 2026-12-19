@@ -28,4 +28,8 @@ class BadgeStore(context: Context) {
     fun setMergeLauncherWorkTab(merge: Boolean) {
         check(prefs.edit().putBoolean("merge_launcher_work_tab", merge).commit()) { "설정을 저장하지 못했습니다." }
     }
+    fun isShowAllLauncherClones(): Boolean = prefs.getBoolean("show_all_launcher_clones", true)
+    fun setShowAllLauncherClones(show: Boolean) {
+        check(prefs.edit().putBoolean("show_all_launcher_clones", show).commit()) { "설정을 저장하지 못했습니다." }
+    }
 }

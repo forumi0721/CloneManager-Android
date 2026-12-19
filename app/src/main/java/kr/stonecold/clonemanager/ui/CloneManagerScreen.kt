@@ -166,7 +166,7 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                 Text("소유자와 CLONE · MANAGED 프로필을 관리합니다.", style = MaterialTheme.typography.bodyMedium)
                 state.badgeLauncher?.let { launcher ->
                     Text("${launcher.label} Xposed 범위 선택됨 · 배지 적용은 런처 호환성에 따라 다릅니다", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 배지 색상을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("배지 색상 적용") }
+                    OutlinedButton(onClick = { confirm(Confirmation("런처 다시 시작", "변경한 런처 설정을 적용하려면 ${launcher.label}를 다시 시작합니다.") { model.refreshLauncher() }) }, enabled = enabled) { Text("런처 설정 적용") }
                 }
                 state.cloneLimit?.let { Text("CLONE 한도 $it · 추가 가능 추정 ${state.remainingClones?.toString() ?: "확인 불가"}개") }
                 if (state.remainingClones != null) Text("추정치는 사용자 유형과 ROM 정책에 따라 달라질 수 있습니다.", style = MaterialTheme.typography.bodySmall)
@@ -491,6 +491,26 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         checked = state.hideClonedAppsMenu,
                         onCheckedChange = model::setHideClonedAppsMenu,
                         enabled = enabled && state.settingsHideSupported && state.settingsHookScoped,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("런처에서 모든 클론 표시", style = MaterialTheme.typography.titleMedium)
+                        val hint = when {
+                            state.detectedBadgeLauncher == null -> "현재 런처는 이 기능의 지원 대상이 아닙니다."
+                            state.badgeLauncher == null -> "Xposed에서 현재 런처의 범위를 활성화하세요."
+                            else -> "첫 번째 클론만 표시하는 런처에서 다른 클론도 표시합니다. 런처 호환성에 따라 동작하며 변경 후 다시 시작해야 합니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.showAllLauncherClones,
+                        onCheckedChange = model::setShowAllLauncherClones,
+                        enabled = enabled && state.detectedBadgeLauncher != null && state.badgeLauncher != null,
                     )
                 }
                 Row(

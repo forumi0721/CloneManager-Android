@@ -30,6 +30,9 @@ class BadgeProvider : ContentProvider() {
         if (method == "merge_launcher_work_tab" && trustedLauncher) {
             return Bundle().apply { putBoolean("merge", BadgeStore(ctx).isMergeLauncherWorkTab()) }
         }
+        if (method == "show_all_launcher_clones" && trustedLauncher) {
+            return Bundle().apply { putBoolean("enabled", BadgeStore(ctx).isShowAllLauncherClones()) }
+        }
         if (!trustedLauncher || method != "color") return null
         val id = extras?.getInt("id", -1) ?: return null
         val serial = extras.getLong("serial", -1)

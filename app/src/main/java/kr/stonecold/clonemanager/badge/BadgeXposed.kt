@@ -15,49 +15,22 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 
 class BadgeXposed : XposedModule() {
-    // Each entry is an independent launcher implementation. Add a new entry only
-    // when its classes and behavior have been verified for that implementation.
-    private data class LauncherImplementation(val name: String, val matcherClass: String?, val itemPackage: String?)
+    private data class LauncherImplementation(val name: String, val itemPackage: String)
 
     private val launcherImplementations = listOf(
-        LauncherImplementation("Launcher3", "com.android.launcher3.util.ItemInfoMatcher", "com.android.launcher3.model.data"),
-        LauncherImplementation("ZUI", null, "com.zui.launcher.model.data"),
+        LauncherImplementation("Launcher3", "com.android.launcher3.model.data"),
+        LauncherImplementation("ZUI", "com.zui.launcher.model.data"),
     )
 
     override fun onPackageReady(param: PackageReadyParam) {
         launcherImplementations.forEach { implementation ->
-            implementation.matcherClass?.let { installMultipleCloneHook(param.classLoader, param.packageName, implementation.name, it) }
-            implementation.itemPackage?.let { installBadgeHook(param.classLoader, param.packageName, implementation.name, it) }
+            installBadgeHook(param.classLoader, param.packageName, implementation.name, implementation.itemPackage)
         }
+        LauncherCloneHooks(this).install(param.classLoader, param.packageName)
         if (param.packageName == "com.android.settings") installSettingsHook(param.classLoader)
         installUserBadgedIconHook(param.classLoader, param.packageName)
         installLauncherHideSettingsHook(param.classLoader, param.packageName)
         installLauncherMergeWorkTabHook(param.classLoader, param.packageName)
-    }
-
-    private fun installMultipleCloneHook(classLoader: ClassLoader, packageName: String, implementation: String, matcherClass: String) {
-        val matcher = runCatching { classLoader.loadClass(matcherClass) }.getOrNull() ?: return
-        val method = runCatching {
-            matcher.getDeclaredMethod("isDualAppUser", UserManager::class.java, UserHandle::class.java).apply { isAccessible = true }
-        }.getOrNull() ?: return
-        if (method.returnType != Boolean::class.javaPrimitiveType) return
-        runCatching {
-            val getIdentifier = UserHandle::class.java.getDeclaredMethod("getIdentifier")
-            val getUserInfo = UserManager::class.java.getDeclaredMethod("getUserInfo", Int::class.javaPrimitiveType)
-            val isClone = getUserInfo.returnType.getDeclaredMethod("isCloneProfile")
-            hook(method).intercept { chain ->
-                val original = chain.proceed()
-                if (original == true) return@intercept true
-                runCatching {
-                    val manager = chain.args[0] as UserManager
-                    val user = chain.args[1] as UserHandle
-                    if (user !in manager.userProfiles) return@runCatching false
-                    val info = getUserInfo.invoke(manager, getIdentifier.invoke(user)) ?: return@runCatching false
-                    isClone.invoke(info) == true
-                }.getOrDefault(false)
-            }
-            Log.i("CloneManager", "$implementation multiple clone hook installed: $packageName")
-        }.onFailure { Log.w("CloneManager", "$implementation multiple clone hook unavailable: $packageName", it) }
     }
 
     private fun installSettingsHook(classLoader: ClassLoader) {
