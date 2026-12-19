@@ -17,6 +17,7 @@ internal class LauncherCloneHooks(private val xposed: XposedInterface) {
             "com.android.launcher3" -> {
                 installMultipleCloneHook(classLoader, packageName, "Launcher3", "com.android.launcher3.util.ItemInfoMatcher")
                 installLauncher3PersonalMatcherHook(classLoader)
+                installLauncher3AdapterHook(classLoader)
                 installLauncher3EmptyProfileHook(classLoader)
             }
             "com.zui.launcher" -> installMultipleCloneHook(
@@ -41,6 +42,43 @@ internal class LauncherCloneHooks(private val xposed: XposedInterface) {
     private fun currentApplication(): Context? = runCatching {
         Class.forName("android.app.ActivityThread").getMethod("currentApplication").invoke(null) as? Context
     }.getOrNull()
+
+    private fun installLauncher3AdapterHook(classLoader: ClassLoader) {
+        runCatching {
+            val container = classLoader.loadClass("com.android.launcher3.allapps.ActivityAllAppsContainerView")
+            val holder = classLoader.loadClass("com.android.launcher3.allapps.ActivityAllAppsContainerView\$AdapterHolder")
+            val item = classLoader.loadClass("com.android.launcher3.model.data.ItemInfo")
+            val typeField = holder.getDeclaredField("mType").apply { isAccessible = true }
+            val userField = item.getDeclaredField("user").apply { isAccessible = true }
+            val getIdentifier = UserHandle::class.java.getDeclaredMethod("getIdentifier")
+            val getUserInfo = UserManager::class.java.getDeclaredMethod("getUserInfo", Int::class.javaPrimitiveType)
+            val isClone = getUserInfo.returnType.getDeclaredMethod("isCloneProfile")
+            val setup = holder.getDeclaredMethod("setup", android.view.View::class.java, java.util.function.Predicate::class.java)
+                .apply { isAccessible = true }
+            xposed.hook(setup).intercept { chain ->
+                val instance = chain.thisObject ?: return@intercept chain.proceed()
+                val view = chain.args[0] as? android.view.View ?: return@intercept chain.proceed()
+                if (typeField.getInt(instance) != 0 || !enabled(view.context)) return@intercept chain.proceed()
+                @Suppress("UNCHECKED_CAST")
+                val original = chain.args[1] as? java.util.function.Predicate<Any?> ?: return@intercept chain.proceed()
+                val manager = view.context.getSystemService(UserManager::class.java) ?: return@intercept chain.proceed()
+                val filter = java.util.function.Predicate<Any?> { candidate ->
+                    original.test(candidate) || runCatching {
+                        if (candidate == null || !item.isInstance(candidate)) return@runCatching false
+                        val user = userField.get(candidate) as? UserHandle ?: return@runCatching false
+                        if (user !in manager.userProfiles) return@runCatching false
+                        val info = getUserInfo.invoke(manager, getIdentifier.invoke(user)) ?: return@runCatching false
+                        isClone.invoke(info) == true
+                    }.getOrDefault(false)
+                }
+                chain.proceed(arrayOf(view, filter))
+            }
+            // ART may inline AdapterHolder.setup into the caller before the hook is installed.
+            val caller = container.getDeclaredMethod("rebindAdapters", Boolean::class.javaPrimitiveType)
+            if (!xposed.deoptimize(caller)) Log.w("CloneManager", "Launcher3 adapter caller could not be deoptimized")
+            Log.i("CloneManager", "Launcher3 personal adapter hook installed")
+        }.onFailure { Log.w("CloneManager", "Launcher3 personal adapter hook unavailable", it) }
+    }
 
     private fun installLauncher3PersonalMatcherHook(classLoader: ClassLoader) {
         runCatching {
