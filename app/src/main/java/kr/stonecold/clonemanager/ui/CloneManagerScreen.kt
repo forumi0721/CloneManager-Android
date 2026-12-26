@@ -242,7 +242,17 @@ private fun UsersScreen(state: CloneManagerUiState, model: CloneManagerViewModel
                     Text("$typeLabel · ${if (profile.running) "실행 중" else "중지됨"}${if (profile.id in state.managed) " · 관리 중" else ""}")
                     if (profile.isSupportedProfile && state.badgeLauncher != null) {
                         var showColors by remember(profile.id) { mutableStateOf(false) }
-                        TextButton(onClick = { showColors = !showColors }, enabled = enabled) { Text("배지 색상: ${if (profile.id in state.badgeColors) "사용자 지정" else "기본"}") }
+                        val selectedColor = state.badgeColors[profile.id]
+                        TextButton(onClick = { showColors = !showColors }, enabled = enabled) {
+                            if (selectedColor != null) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("배지 색상:")
+                                    Box(Modifier.size(16.dp).background(Color(selectedColor), CircleShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                                }
+                            } else {
+                                Text("배지 색상: 기본")
+                            }
+                        }
                         if (showColors) {
                             val choices = listOf(
                                 "빨강" to 0xffc62828.toInt(), "파랑" to 0xff1976d2.toInt(),
