@@ -52,6 +52,25 @@ data class BulkProgress(
 
 private val corePackages = setOf("com.google.android.cellbroadcastreceiver", "com.android.cellbroadcastreceiver", "android", "com.android.systemui", "com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.inputmethod.latin")
 
+private val profileOptimizationDisablePackages = listOf(
+    "com.google.android.as",
+    "com.google.android.as.oss",
+    "com.google.android.apps.wellbeing",
+    "com.google.android.tts",
+    "com.google.android.apps.turbo",
+    "com.google.android.partnersetup",
+    "com.google.android.syncadapters.calendar",
+    "com.google.android.syncadapters.contacts",
+    "com.google.android.apps.restore",
+    "com.google.android.googlequicksearchbox",
+    "com.google.android.marvin.talkback",
+    "com.google.android.projection.gearhead",
+    "com.android.dreams.basic",
+    "com.android.dreams.phototable",
+    "com.android.printspooler",
+    "com.android.bips",
+)
+
 private const val CLONE_MANAGER_PACKAGE = "kr.stonecold.clonemanager"
 private const val SETTINGS_PACKAGE = "com.android.settings"
 fun cloneDefaultDisableCandidates(installed: Set<String>): List<String> =
@@ -449,12 +468,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val status = modules.status()
         mutableState.value = mutableState.value.copy(moduleStatus = status, message = if (status == ModuleState.Absent) "재부팅 전 모듈 설치를 취소했습니다." else "모듈 삭제가 예약되었습니다. 재부팅 후 확인하세요.")
     }
-    fun optimizeDevice(id: Int) = operation {
-        val optimizations = deviceOptimizations(Build.MANUFACTURER, Build.MODEL)
-        repository.optimize(id, optimizations.map { it.command(id) })
-        mutableState.value = mutableState.value.copy(message = "사용자 $id 기기별 최적화를 적용했습니다.\n" + optimizations.joinToString("\n") { it.description })
-    }
-    fun optimizeProfile(id: Int) = operation {
+    fun installPlayStore(id: Int) = operation {
         val installResults = listOf("com.google.android.gms", "com.android.vending", "com.google.android.gsf").map { pkg ->
             try { repository.install(id, pkg); "$pkg: 설치됨" } catch (e: CancellationException) { throw e } catch (e: Exception) { "$pkg: ${e.message ?: "실패"}" }
         }
@@ -464,5 +478,31 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         }
         reload()
         mutableState.value = mutableState.value.copy(message = (installResults + enableResults).joinToString("\n"))
+    }
+    fun optimizeProfile(id: Int) = operation {
+        val installed = repository.packages(id).toSet()
+        val disabled = repository.disabledPackages(id)
+        val targets = profileOptimizationDisablePackages.filter { it in installed && it !in disabled }
+        val disableResults = targets.map { pkg ->
+            try { repository.setPackageEnabled(id, pkg, false); "$pkg: 비활성화됨" }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { "$pkg: ${e.message ?: "실패"}" }
+        }
+        val optimizations = deviceOptimizations(Build.MANUFACTURER, Build.MODEL)
+        val deviceResults = if (optimizations.isNotEmpty()) {
+            try {
+                repository.optimize(id, optimizations.map { it.command(id) })
+                optimizations.map { "${it.description}: 적용됨" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                listOf("기기별 최적화: ${e.message ?: "실패"}")
+            }
+        } else emptyList()
+        reload()
+        val summary = disableResults + deviceResults
+        mutableState.value = mutableState.value.copy(
+            message = if (summary.isEmpty()) "사용자 ${id}에 추가로 적용할 최적화 항목이 없습니다." else summary.joinToString("\n"),
+        )
     }
 }

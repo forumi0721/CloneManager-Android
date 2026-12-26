@@ -362,8 +362,11 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.start(selected) }, enabled = enabled) { Text("시작") }
                         OutlinedButton(onClick = { model.stop(selected) }, enabled = enabled) { Text("중지") }
-                        TextButton(onClick = { confirm(Confirmation("프로필 최적화", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.optimizeProfile(selected) }) }, enabled = enabled) { Text("프로필 최적화") }
-                        TextButton(onClick = { confirm(Confirmation("기기별 최적화", "사용자 ${selected}에 적용합니다:\n" + state.deviceOptimizations.joinToString("\n")) { model.optimizeDevice(selected) }) }, enabled = enabled && state.deviceOptimizations.isNotEmpty()) { Text("기기별 최적화") }
+                        TextButton(onClick = { confirm(Confirmation("PlayStore 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installPlayStore(selected) }) }, enabled = enabled) { Text("PlayStore 설치") }
+                        TextButton(onClick = {
+                            val extra = if (state.deviceOptimizations.isNotEmpty()) "\n기기별 최적화: " + state.deviceOptimizations.joinToString(", ") else ""
+                            confirm(Confirmation("프로필 최적화", "사용자 ${selected}에서 메모리를 많이 사용하는 불필요한 백그라운드 앱(as, wellbeing, tts, turbo 등)을 비활성화하고 기기별 최적화를 함께 적용합니다.$extra") { model.optimizeProfile(selected) })
+                        }, enabled = enabled) { Text("프로필 최적화") }
                     }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
                     PrimaryTabRow(selectedTabIndex = if (showSystem) 1 else 0) {
