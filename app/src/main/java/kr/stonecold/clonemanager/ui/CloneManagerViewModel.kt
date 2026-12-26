@@ -69,6 +69,9 @@ private val profileOptimizationDisablePackages = listOf(
     "com.android.dreams.phototable",
     "com.android.printspooler",
     "com.android.bips",
+    "com.google.android.setupwizard",
+    "com.google.android.apps.carrier.carrierwifi",
+    "com.google.android.healthconnect.controller",
 )
 
 private const val CLONE_MANAGER_PACKAGE = "kr.stonecold.clonemanager"
@@ -482,7 +485,9 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     fun optimizeProfile(id: Int) = operation {
         val installed = repository.packages(id).toSet()
         val disabled = repository.disabledPackages(id)
-        val targets = profileOptimizationDisablePackages.filter { it in installed && it !in disabled }
+        val candidates = profileOptimizationDisablePackages +
+            kr.stonecold.clonemanager.optimization.deviceOptimizationDisablePackages(Build.MANUFACTURER, Build.MODEL)
+        val targets = candidates.filter { it in installed && it !in disabled }
         val disableResults = targets.map { pkg ->
             try { repository.setPackageEnabled(id, pkg, false); "$pkg: 비활성화됨" }
             catch (e: CancellationException) { throw e }

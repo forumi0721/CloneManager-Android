@@ -8,3 +8,15 @@ fun deviceOptimizations(manufacturer: String, model: String): List<DeviceOptimiz
     if (manufacturer.equals("Lenovo", ignoreCase = true) && listOf("TB320FC", "TB371FC").any { model.equals(it, ignoreCase = true) }) {
         listOf(DeviceOptimization("펜 메모 볼 끄기", RootCommand::DisableLenovoMemoBall))
     } else emptyList()
+
+fun deviceOptimizationDisablePackages(manufacturer: String, model: String): List<String> =
+    if (manufacturer.equals("Lenovo", ignoreCase = true) && listOf("TB320FC", "TB371FC").any { model.equals(it, ignoreCase = true) }) {
+        listOf(
+            "com.lenovo.penservice",
+            "com.array.deviceservices",
+            "com.zui.udevice",
+            "com.lenovo.tbengine",
+            "com.motorola.mobiledesktop.core",
+            "com.lenovo.ota",
+        )
+    } else emptyList()
