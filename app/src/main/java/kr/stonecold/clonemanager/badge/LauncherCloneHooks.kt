@@ -1,13 +1,15 @@
 package kr.stonecold.clonemanager.badge
 
+import android.annotation.SuppressLint
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 
 /** Clone visibility hooks are separate from badge rendering and other launcher features. */
+@SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 internal class LauncherCloneHooks(private val xposed: XposedInterface) {
     @Volatile private var lastEnabled = true
     @Volatile private var lastCheckedAt = 0L
@@ -32,7 +34,7 @@ internal class LauncherCloneHooks(private val xposed: XposedInterface) {
         val caller = context ?: currentApplication() ?: return lastEnabled
         return runCatching {
             val response = caller.contentResolver.call(
-                Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                "content://kr.stonecold.clonemanager.badge".toUri(),
                 "show_all_launcher_clones", null, null,
             ) ?: return@runCatching lastEnabled
             response.getBoolean("enabled", true).also { lastEnabled = it; lastCheckedAt = now }

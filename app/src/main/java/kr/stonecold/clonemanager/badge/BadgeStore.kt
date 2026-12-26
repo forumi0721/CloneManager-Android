@@ -1,7 +1,10 @@
 package kr.stonecold.clonemanager.badge
 
+import android.annotation.SuppressLint
 import android.content.Context
 
+// KTX edit does not expose the synchronous commit result checked below.
+@SuppressLint("UseKtx")
 class BadgeStore(context: Context) {
     private val prefs = context.getSharedPreferences("badge_colors", Context.MODE_PRIVATE)
     fun get(id: Int, serial: Long): Int? {

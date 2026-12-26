@@ -1,12 +1,14 @@
 package kr.stonecold.clonemanager.badge
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import androidx.core.graphics.withTranslation
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Bundle
 import android.os.UserHandle
 import android.os.UserManager
@@ -14,6 +16,8 @@ import android.util.Log
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 
+// Hooks inspect version-specific platform and launcher implementations.
+@SuppressLint("PrivateApi")
 class BadgeXposed : XposedModule() {
     private data class LauncherImplementation(val name: String, val itemPackage: String)
 
@@ -46,7 +50,7 @@ class BadgeXposed : XposedModule() {
                     val controller = chain.thisObject ?: return@runCatching false
                     val context = contextField.get(controller) as? Context ?: return@runCatching false
                     val response = context.contentResolver.call(
-                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "content://kr.stonecold.clonemanager.badge".toUri(),
                         "hide_cloned_apps",
                         null,
                         null,
@@ -127,7 +131,7 @@ class BadgeXposed : XposedModule() {
                 val context = runCatching { contextField.get(instance) as? Context }.getOrNull() ?: return@intercept result
                 val shouldHide = runCatching {
                     val response = context.contentResolver.call(
-                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "content://kr.stonecold.clonemanager.badge".toUri(),
                         "hide_launcher_settings",
                         null,
                         null,
@@ -165,7 +169,7 @@ class BadgeXposed : XposedModule() {
                 }.getOrNull() ?: return@intercept result
                 val shouldMerge = runCatching {
                     val response = context.contentResolver.call(
-                        Uri.parse("content://kr.stonecold.clonemanager.badge"),
+                        "content://kr.stonecold.clonemanager.badge".toUri(),
                         "merge_launcher_work_tab",
                         null,
                         null,
@@ -184,7 +188,7 @@ class BadgeXposed : XposedModule() {
         val serial = context.getSystemService(UserManager::class.java).getSerialNumberForUser(user)
         if (serial < 0) return null
         val response = context.contentResolver.call(
-            Uri.parse("content://kr.stonecold.clonemanager.badge"),
+            "content://kr.stonecold.clonemanager.badge".toUri(),
             "color",
             null,
             Bundle().apply { putInt("id", id); putLong("serial", serial) },
@@ -222,14 +226,14 @@ private class ColorBadge(private val color: Int) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun draw(canvas: Canvas) {
         val b = bounds
-        val save = canvas.save()
-        canvas.translate(b.left.toFloat(), b.top.toFloat())
-        canvas.scale(b.width() / 24f, b.height() / 24f)
-        paint.color = color; canvas.drawCircle(12f, 12f, 11f, paint)
-        paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
-        canvas.drawRoundRect(6f, 5f, 15f, 14f, 2f, 2f, paint)
-        canvas.drawRoundRect(9f, 10f, 18f, 19f, 2f, 2f, paint)
-        paint.style = Paint.Style.FILL; canvas.restoreToCount(save)
+        canvas.withTranslation(b.left.toFloat(), b.top.toFloat()) {
+            scale(b.width() / 24f, b.height() / 24f)
+            paint.color = color; drawCircle(12f, 12f, 11f, paint)
+            paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+            drawRoundRect(6f, 5f, 15f, 14f, 2f, 2f, paint)
+            drawRoundRect(9f, 10f, 18f, 19f, 2f, 2f, paint)
+            paint.style = Paint.Style.FILL
+        }
     }
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     @Deprecated("Deprecated in Android") override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }

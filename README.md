@@ -42,4 +42,4 @@ LSPosed API 102 호환 환경에서 CloneManager 모듈을 활성화하고 현�
 
 제한 설정의 선택 기능으로 AdGuard 우회 모듈을 설치할 수 있습니다. AdGuard가 설치된 기기에서만 표시하며, 사용자 1 이상에 속한 모든 앱의 IPv4 트래픽에 대해 NAT OUTPUT 체인의 이후 규칙을 건너뜁니다. AdGuard 이외의 NAT 규칙에도 영향을 미칠 수 있습니다. IPv6와 사용자 0의 규칙은 변경하지 않습니다. 재부팅 후 실행되며 제거 시 CloneManager가 추가한 규칙만 정리합니다. 기존 사용자 제한 RRO와 독립적으로 설치됩니다.
 
-Android Lint는 런처 후킹에 필요한 내부 API 리플렉션과 런처·설정 앱이 사용하는 공개 provider를 경고합니다. Provider는 호출 UID의 패키지를 검사하며, 저장 설정의 동기 commit 결과도 확인합니다. 지원 런처와 Android 버전에 따라 내부 API가 달라질 수 있습니다.
+런처 후킹에 필요한 내부 API와 호출 UID를 검사하는 공개 provider, 동기 commit 결과 확인에 대해서만 Android Lint 경고를 한정합니다. 지원 런처와 Android 버전에 따라 내부 API가 달라질 수 있습니다.
