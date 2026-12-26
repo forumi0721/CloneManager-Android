@@ -384,6 +384,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
     fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
+    fun dismissMessage() { mutableState.value = mutableState.value.copy(message = null, error = null) }
     fun setRestoreStoppedOnBoot(enabled: Boolean) = operation {
         withContext(Dispatchers.IO) {
             bootRestoreStore.setEnabled(enabled)
@@ -483,7 +484,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(message = (installResults + enableResults).joinToString("\n"))
     }
     fun optimizeProfile(id: Int) = operation {
-        val installed = repository.packages(id).toSet()
+        val installed = repository.systemPackages(id).toSet()
         val disabled = repository.disabledPackages(id)
         val candidates = profileOptimizationDisablePackages +
             kr.stonecold.clonemanager.optimization.deviceOptimizationDisablePackages(Build.MANUFACTURER, Build.MODEL)

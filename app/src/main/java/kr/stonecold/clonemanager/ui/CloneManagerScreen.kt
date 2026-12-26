@@ -144,8 +144,18 @@ fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel)
                             }
                         }
                     }
-                    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                    state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp)) }
+                    state.error?.let {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = model::dismissMessage) { Text("닫기") }
+                        }
+                    }
+                    state.message?.let {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+                            Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = model::dismissMessage) { Text("닫기") }
+                        }
+                    }
                     state.creationProgress?.let { progress ->
                         Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("사용자 추가 중 · $progress", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -336,7 +346,6 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
         item {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("앱 복제", style = MaterialTheme.typography.headlineMedium)
-                OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text("앱 목록 새로고침") }
                 var showUserMenu by remember { mutableStateOf(false) }
                 Box {
                     val current = profiles.firstOrNull { it.id == selected }
@@ -355,6 +364,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                 }
                 if (selected == null) {
                     Text(if (profiles.isEmpty()) "선택할 CLONE 또는 MANAGED 프로필이 없습니다." else "관리할 프로필을 선택하세요.")
+                    OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text("앱 목록 새로고침") }
                     if (profiles.isEmpty()) OutlinedButton(onClick = openUsers) { Text("사용자 화면") }
                 } else {
                     Text("사용자 $selected · ${if (managed) "관리 중" else "읽기 전용"}")
@@ -362,12 +372,15 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { model.start(selected) }, enabled = enabled) { Text("시작") }
                         OutlinedButton(onClick = { model.stop(selected) }, enabled = enabled) { Text("중지") }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { confirm(Confirmation("PlayStore 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installPlayStore(selected) }) }, enabled = enabled) { Text("PlayStore 설치") }
                         TextButton(onClick = {
                             val extra = if (state.deviceOptimizations.isNotEmpty()) "\n기기별 최적화: " + state.deviceOptimizations.joinToString(", ") else ""
                             confirm(Confirmation("프로필 최적화", "사용자 ${selected}에서 메모리를 많이 사용하는 불필요한 백그라운드 앱(as, wellbeing, tts, turbo 등)을 비활성화하고 기기별 최적화를 함께 적용합니다.$extra") { model.optimizeProfile(selected) })
                         }, enabled = enabled) { Text("프로필 최적화") }
                     }
+                    OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text("앱 목록 새로고침") }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
                     PrimaryTabRow(selectedTabIndex = if (showSystem) 1 else 0) {
                         Tab(selected = !showSystem, onClick = { showSystem = false }, text = { Text("일반 앱") })
