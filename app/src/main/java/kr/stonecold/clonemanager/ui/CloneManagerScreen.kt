@@ -44,7 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Tab
-import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -76,40 +76,70 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import kotlinx.serialization.Serializable
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kr.stonecold.clonemanager.AppUpdateMenuDialog
 import kr.stonecold.clonemanager.overlay.ModuleState
-
-@Serializable private data object UsersRoute : NavKey
-@Serializable private data object AppsRoute : NavKey
-@Serializable private data object LimitsRoute : NavKey
+import kr.stonecold.clonemanager.ui.components.AppTabItem
+import kr.stonecold.clonemanager.ui.components.SwipeableTabScaffold
 
 private data class Confirmation(val title: String, val message: String, val confirm: () -> Unit)
 
 @Composable
 fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel) {
-    val backStack = rememberNavBackStack(UsersRoute)
     val currentState by rememberUpdatedState(state)
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
-    fun navigate(key: NavKey) {
-        if (backStack.lastOrNull() != key) {
-            backStack.clear()
-            backStack.add(key)
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    val tabs = remember {
+        listOf(
+            AppTabItem(id = "users", label = "사용자"),
+            AppTabItem(id = "apps", label = "앱"),
+            AppTabItem(id = "settings", label = "설정"),
+        )
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
+    val coroutineScope = rememberCoroutineScope()
+    fun navigate(page: Int) {
+        if (pagerState.currentPage != page) {
+            coroutineScope.launch { pagerState.animateScrollToPage(page) }
         }
     }
     LaunchedEffect(Unit) { if (state.rootStatus == "확인 전") model.refresh() }
-    NavigationSuiteScaffold(navigationSuiteItems = {
-        item(selected = backStack.lastOrNull() == UsersRoute, onClick = { navigate(UsersRoute) }, icon = { Icon(Icons.Default.Group, null) }, label = { Text("사용자") })
-        item(selected = backStack.lastOrNull() == AppsRoute, onClick = { navigate(AppsRoute) }, icon = { Icon(Icons.Default.Apps, null) }, label = { Text("앱") })
-        item(selected = backStack.lastOrNull() == LimitsRoute, onClick = { navigate(LimitsRoute) }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("설정") })
-    }) {
-        Column(Modifier.fillMaxSize()) {
+    AppUpdateMenuDialog(
+        visible = showUpdateDialog,
+        onDismiss = { showUpdateDialog = false },
+    )
+    SwipeableTabScaffold(
+        tabs = tabs,
+        pagerState = pagerState,
+        topBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.statusBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(Icons.Default.Group, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(42.dp).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)).padding(9.dp))
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text("CloneManager", style = MaterialTheme.typography.titleLarge)
                             Text("Root ${state.rootStatus} · 전체 ${state.maxUsers ?: "–"} · 동시 ${state.maxRunning ?: "–"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Box {
+                            TextButton(onClick = { menuExpanded = true }) {
+                                Text("⋮", style = MaterialTheme.typography.titleLarge)
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("앱 업데이트") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showUpdateDialog = true
+                                    },
+                                )
+                            }
                         }
                     }
                     state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -131,12 +161,14 @@ fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel)
                     }
                 }
             }
-            NavDisplay(backStack = backStack, modifier = Modifier.weight(1f), onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
-                entryProvider = entryProvider {
-                    entry<UsersRoute> { UsersScreen(currentState, model, { navigate(AppsRoute) }) { confirmation = it } }
-                    entry<AppsRoute> { AppsScreen(currentState, model, { navigate(UsersRoute) }) { confirmation = it } }
-                    entry<LimitsRoute> { LimitsScreen(currentState, model) { confirmation = it } }
-                })
+        },
+    ) { pageIndex, padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (pageIndex) {
+                0 -> UsersScreen(currentState, model, { navigate(1) }) { confirmation = it }
+                1 -> AppsScreen(currentState, model, { navigate(0) }) { confirmation = it }
+                else -> LimitsScreen(currentState, model) { confirmation = it }
+            }
         }
     }
     confirmation?.let { action ->
@@ -322,7 +354,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                         TextButton(onClick = { confirm(Confirmation("기기별 최적화", "사용자 ${selected}에 적용합니다:\n" + state.deviceOptimizations.joinToString("\n")) { model.optimizeDevice(selected) }) }, enabled = enabled && state.deviceOptimizations.isNotEmpty()) { Text("기기별 최적화") }
                     }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
-                    SecondaryTabRow(selectedTabIndex = if (showSystem) 1 else 0) {
+                    PrimaryTabRow(selectedTabIndex = if (showSystem) 1 else 0) {
                         Tab(selected = !showSystem, onClick = { showSystem = false }, text = { Text("일반 앱") })
                         Tab(selected = showSystem, onClick = { showSystem = true }, text = { Text("사전 설치 앱") })
                     }

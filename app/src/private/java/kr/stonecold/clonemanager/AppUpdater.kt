@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,11 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kr.stonecold.clonemanager.ui.theme.AppShapes
+import kr.stonecold.clonemanager.ui.theme.AppSpacing
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -323,7 +324,7 @@ object AppUpdater {
 
 @Composable
 fun AppUpdateEffect(repoSlug: String = AppUpdater.DEFAULT_GITHUB_REPO) {
-    AppUpdateController(repoSlug = repoSlug, autoCheck = true, showCard = false)
+    AppUpdateController(repoSlug = repoSlug, autoCheck = true, showCard = false, showMenuDialog = false, onDismissMenuDialog = {})
 }
 
 @Composable
@@ -331,20 +332,40 @@ fun AppUpdateCard(
     repoSlug: String = AppUpdater.DEFAULT_GITHUB_REPO,
     autoCheck: Boolean = true
 ) {
-    AppUpdateController(repoSlug = repoSlug, autoCheck = autoCheck, showCard = true)
+    AppUpdateController(repoSlug = repoSlug, autoCheck = autoCheck, showCard = true, showMenuDialog = false, onDismissMenuDialog = {})
+}
+
+@Composable
+fun AppUpdateMenuDialog(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    repoSlug: String = AppUpdater.DEFAULT_GITHUB_REPO,
+) {
+    if (visible) {
+        AppUpdateController(
+            repoSlug = repoSlug,
+            autoCheck = true,
+            showCard = false,
+            showMenuDialog = true,
+            onDismissMenuDialog = onDismiss,
+        )
+    }
 }
 
 @Composable
 private fun AppUpdateController(
     repoSlug: String,
     autoCheck: Boolean,
-    showCard: Boolean
+    showCard: Boolean,
+    showMenuDialog: Boolean,
+    onDismissMenuDialog: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var availableUpdate by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
+    var latestVersionName by remember { mutableStateOf<String?>(null) }
     var isChecking by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var isDownloading by remember { mutableStateOf(false) }
@@ -382,15 +403,18 @@ private fun AppUpdateController(
                 when (result) {
                     is AppUpdater.UpdateCheckResult.UpdateAvailable -> {
                         availableUpdate = result.release
+                        latestVersionName = "v${result.release.versionName}"
                         statusText = "새 버전 v${result.release.versionName} 사용 가능"
                     }
                     is AppUpdater.UpdateCheckResult.UpToDate -> {
+                        latestVersionName = "v${result.release.versionName}"
                         statusText = "최신 버전입니다 (v${result.release.versionName})"
                         if (showFeedback) {
                             Toast.makeText(context, "현재 최신 버전입니다.", Toast.LENGTH_SHORT).show()
                         }
                     }
                     AppUpdater.UpdateCheckResult.NoRelease -> {
+                        latestVersionName = null
                         statusText = "게시된 릴리즈가 없습니다."
                         if (showFeedback) {
                             Toast.makeText(context, "게시된 릴리즈가 아직 없습니다.", Toast.LENGTH_SHORT).show()
@@ -432,19 +456,30 @@ private fun AppUpdateController(
     }
 
     if (showCard) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = AppShapes.Card,
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(AppSpacing.CardPadding),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("앱 업데이트", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("앱 업데이트", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "현재 버전 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    fontSize = 12.sp,
-                    color = Color.Gray
+                    "현재 버전: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "업데이트 버전: ${latestVersionName ?: if (isChecking) "확인 중…" else "미확인"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 statusText?.let {
-                    Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
                 OutlinedButton(
                     onClick = { checkNow(showFeedback = true) },
@@ -457,12 +492,49 @@ private fun AppUpdateController(
         }
     }
 
+    if (showMenuDialog && availableUpdate == null) {
+        AlertDialog(
+            onDismissRequest = onDismissMenuDialog,
+            title = { Text("앱 업데이트") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "현재 버전: v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "업데이트 버전: ${latestVersionName ?: if (isChecking) "확인 중…" else "미확인"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    statusText?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { checkNow(showFeedback = true) },
+                    enabled = !isChecking,
+                ) {
+                    Text(if (isChecking) "확인 중…" else "업데이트 확인")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissMenuDialog) {
+                    Text("닫기")
+                }
+            },
+        )
+    }
+
     availableUpdate?.let { release ->
         AlertDialog(
             onDismissRequest = {
                 if (!isDownloading) {
                     availableUpdate = null
                     errorText = null
+                    if (showMenuDialog) onDismissMenuDialog()
                 }
             },
             title = { Text("새 버전 업데이트") },
@@ -470,16 +542,16 @@ private fun AppUpdateController(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "새로운 버전이 출시되었습니다.\n업데이트를 진행하시겠습니까?",
-                        fontSize = 14.sp
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     androidx.compose.material3.Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                        shape = AppShapes.Control,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             "v${BuildConfig.VERSION_NAME}  →  v${release.versionName}",
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -491,10 +563,10 @@ private fun AppUpdateController(
                             progress = { progress.coerceIn(0, 100) / 100f },
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Text("다운로드 중… $progress%", fontSize = 12.sp, color = Color.Gray)
+                        Text("다운로드 중… $progress%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     errorText?.let {
-                        Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
             },
@@ -535,6 +607,7 @@ private fun AppUpdateController(
                     onClick = {
                         availableUpdate = null
                         errorText = null
+                        if (showMenuDialog) onDismissMenuDialog()
                     },
                     enabled = !isDownloading
                 ) {
