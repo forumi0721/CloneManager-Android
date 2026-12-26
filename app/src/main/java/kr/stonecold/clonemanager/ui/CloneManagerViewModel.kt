@@ -90,6 +90,7 @@ data class CloneManagerUiState(
     val cloneLimit: Int? = null,
     val remainingClones: Int? = null,
     val moduleStatus: ModuleState = ModuleState.Absent,
+    val memoryLimitStatus: String = "absent",
     val adguardInstalled: Boolean = false,
     val adguardBypass: AdguardBypassStatus = AdguardBypassStatus(),
     val settingsHideSupported: Boolean = false,
@@ -195,7 +196,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), currentHome = currentHome, managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
-            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
+            cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), memoryLimitStatus = modules.memoryLimitStatus(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
             settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, mergeLauncherWorkTab = mergeLauncherWorkTab, showAllLauncherClones = showAllLauncherClones)
     }
 
@@ -386,6 +387,18 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         modules.removeAdguardBypass()
         val status = modules.adguardBypassStatus()
         mutableState.value = mutableState.value.copy(adguardBypass = status, message = if (status.kind == "absent") "재부팅 전 우회 모듈 설치를 취소했습니다." else "우회 규칙을 정리하고 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
+    }
+
+    fun installMemoryLimit() = operation {
+        modules.installMemoryLimit()
+        val status = modules.memoryLimitStatus()
+        mutableState.value = mutableState.value.copy(memoryLimitStatus = status, message = "메모리 제한 해제 모듈이 설치되었습니다. 재부팅 후 적용됩니다.")
+    }
+
+    fun removeMemoryLimit() = operation {
+        modules.removeMemoryLimit()
+        val status = modules.memoryLimitStatus()
+        mutableState.value = mutableState.value.copy(memoryLimitStatus = status, message = if (status == "absent") "재부팅 전 메모리 제한 해제 모듈 설치를 취소했습니다." else "메모리 제한 해제 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
     }
 
     fun removeModule() = operation {

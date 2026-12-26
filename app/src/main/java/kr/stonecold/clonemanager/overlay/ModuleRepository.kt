@@ -63,6 +63,28 @@ class ModuleRepository(private val context: Context, private val root: RootRunne
         execute(RootCommand.RemoveAdguardBypass)
     }
 
+    suspend fun installMemoryLimit() = withContext(Dispatchers.IO) {
+        val kind = memoryLimitStatus()
+        check(canInstallModule(kind)) { "모듈 삭제가 예약되었습니다. 재부팅 후 설치하세요." }
+        val dir = File(context.cacheDir, "memory-${UUID.randomUUID().toString().replace("-", "")}")
+        check(dir.mkdirs()) { "작업 디렉터리를 만들 수 없습니다." }
+        try {
+            val zip = MemoryLimitPackage.create(File(dir, "module.zip"))
+            execute(RootCommand.InstallModule(zip, context.cacheDir))
+        } finally { dir.deleteRecursively() }
+    }
+
+    suspend fun memoryLimitStatus(): String {
+        val kind = moduleKind(execute(RootCommand.MemoryLimitStatus))
+        check(kind in setOf("absent", "pending", "installed", "disabled", "remove")) { "메모리 제한 모듈 상태를 확인할 수 없습니다." }
+        return kind
+    }
+
+    suspend fun removeMemoryLimit() {
+        check(memoryLimitStatus() in setOf("installed", "disabled", "pending")) { "삭제할 메모리 제한 모듈을 찾을 수 없습니다." }
+        execute(RootCommand.RemoveMemoryLimit)
+    }
+
     suspend fun remove() {
         val state = moduleKind(execute(RootCommand.ModuleStatus))
         check(state in setOf("installed", "disabled", "pending")) { "삭제할 모듈을 찾을 수 없습니다." }

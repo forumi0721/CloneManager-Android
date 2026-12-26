@@ -41,6 +41,23 @@ class RootCommandTest {
         RootCommand.InspectOverlay(File("/tmp/rro-0123456789abcdef0123456789abcdef"), File("/tmp/private-cache")).toShell()
     }
 
+    @Test fun stopUserUsesForceFlag() {
+        assertEquals("am stop-user -w -f 15", RootCommand.StopUser(15).toShell())
+    }
+
+    @Test fun removingMemoryLimitHandlesOnlyItsOwnPendingAndActiveModule() {
+        val command = RootCommand.RemoveMemoryLimit.toShell()
+        assertEquals(true, command.contains("/data/adb/modules_update/clonemanager-memory"))
+        assertEquals(true, command.contains("id=clonemanager-memory"))
+        assertEquals(false, command.contains("/data/adb/modules/clonemanager-rro"))
+    }
+
+    @Test fun memoryWorkspaceIsAccepted() {
+        val cache = File("/tmp/clonemanager-cache")
+        val dir = File(cache, "memory-0123456789abcdef0123456789abcdef")
+        assertEquals(true, RootCommand.InstallModule(File(dir, "module.zip"), cache).toShell().contains(dir.path))
+    }
+
     @Test(expected = IllegalArgumentException::class) fun rejectsNegativeUser() {
         RootCommand.ListPackages(-1).toShell()
     }

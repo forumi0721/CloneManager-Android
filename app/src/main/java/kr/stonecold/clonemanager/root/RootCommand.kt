@@ -12,6 +12,8 @@ sealed interface RootCommand {
     data object UserDetails : RootCommand
     data object AdguardBypassStatus : RootCommand
     data object RemoveAdguardBypass : RootCommand
+    data object MemoryLimitStatus : RootCommand
+    data object RemoveMemoryLimit : RootCommand
     data object ModuleStatus : RootCommand
     data object RemoveModule : RootCommand
     data object OverlayList : RootCommand
@@ -71,6 +73,23 @@ if [ -f "${'$'}dir/module.prop" ]; then
   elif command -v magisk >/dev/null 2>&1; then touch "${'$'}dir/remove"
   else echo 'Unsupported root manager'; exit 1; fi
 elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
+    RootCommand.MemoryLimitStatus -> "if [ -f /data/adb/modules/clonemanager-memory/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-memory/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-memory/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-memory/module.prop ]; then echo installed; else echo absent; fi"
+    RootCommand.RemoveMemoryLimit -> """set -e
+id=clonemanager-memory
+dir=/data/adb/modules/clonemanager-memory
+pending=/data/adb/modules_update/clonemanager-memory
+removed_pending=false
+if [ -e "${'$'}pending" ]; then
+  [ ! -L "${'$'}pending" ] && [ -f "${'$'}pending/module.prop" ] && grep -Fxq 'id=clonemanager-memory' "${'$'}pending/module.prop" || { echo 'Invalid pending module'; exit 1; }
+  rm -rf "${'$'}pending"
+  removed_pending=true
+fi
+if [ -f "${'$'}dir/module.prop" ]; then
+  [ ! -L "${'$'}dir" ] && grep -Fxq 'id=clonemanager-memory' "${'$'}dir/module.prop" || { echo 'Invalid installed module'; exit 1; }
+  if [ -x /data/adb/ksud ]; then /data/adb/ksud module uninstall "${'$'}id"
+  elif command -v magisk >/dev/null 2>&1; then touch "${'$'}dir/remove"
+  else echo 'Unsupported root manager'; exit 1; fi
+elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
     RootCommand.ModuleStatus -> "if [ -f /data/adb/modules/clonemanager-rro/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-rro/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-rro/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-rro/module.prop ]; then echo installed; cat /data/adb/modules/clonemanager-rro/clonemanager.properties 2>/dev/null || true; else echo absent; fi"
     RootCommand.RemoveModule -> """set -e
 id=clonemanager-rro
@@ -96,7 +115,7 @@ elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; 
     is RootCommand.CreateClone -> "pm create-user --profileOf ${validUser(parentId)} --user-type ${validUserType(userType)} '${validName(name)}'"
     is RootCommand.RenameUser -> renameUser(userId, name, apkPath)
     is RootCommand.RemoveUser -> "pm remove-user --wait ${validProfile(userId)}"
-    is RootCommand.StopUser -> "am stop-user -w ${validProfile(userId)}"
+    is RootCommand.StopUser -> "am stop-user -w -f ${validProfile(userId)}"
     is RootCommand.LaunchPackage -> "am start -W --user ${validProfile(userId)} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${validPackage(packageName)}"
     is RootCommand.RemovePackage -> "pm uninstall --user ${validProfile(userId)} ${validPackage(packageName)}"
     is RootCommand.CompileOverlay -> compileOverlay(directory, cacheRoot)
@@ -191,7 +210,7 @@ private fun validUserType(value: String): String {
 private fun validWorkspace(path: File, cacheRoot: File): String {
     val root = cacheRoot.canonicalFile
     val directory = path.canonicalFile
-    require(directory.parentFile == root && directory.name.matches(Regex("(?:rro|adguard)-[0-9a-f]{32}"))) { "Invalid RRO directory" }
+    require(directory.parentFile == root && directory.name.matches(Regex("(?:rro|adguard|memory)-[0-9a-f]{32}"))) { "Invalid RRO directory" }
     require(!directory.path.contains("'")) { "Invalid cache path" }
     return directory.path
 }

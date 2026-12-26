@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -474,6 +475,35 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                         onInstall = { confirm(Confirmation("사용자 제한 모듈 설치", "전체 $total · 동시 $running · CLONE $clones 설정으로 모듈을 설치하거나 재설치합니다. 재부팅 후 적용 여부를 확인합니다.") { model.installLimits(total, running, clones) }) },
                         onDelete = { confirm(Confirmation("사용자 제한 모듈 삭제", "사용자 제한 모듈을 삭제합니다. 기존 프로필은 삭제되지 않으며 설치된 모듈은 재부팅 후 제거됩니다.") { model.removeModule() }) },
                     )
+                }
+            }
+        }
+        item {
+            val memoryChecked = state.memoryLimitStatus in setOf("installed", "pending")
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("메모리 제한 해제", style = MaterialTheme.typography.titleLarge)
+                        Switch(
+                            checked = memoryChecked,
+                            enabled = enabled && state.memoryLimitStatus != "remove",
+                            onCheckedChange = { checked ->
+                                if (checked) {
+                                    confirm(Confirmation("메모리 제한 해제 모듈 설치", "lmkd(system.prop)와 커널 VM 파라미터(service.sh)를 완화하는 Magisk 모듈을 설치합니다. 재부팅 후 적용됩니다.") { model.installMemoryLimit() })
+                                } else {
+                                    confirm(Confirmation("메모리 제한 해제 모듈 삭제", "메모리 제한 해제 모듈 삭제를 예약합니다. 재부팅 후 제거됩니다.") { model.removeMemoryLimit() })
+                                }
+                            },
+                        )
+                    }
+                    Text("lmkd(system.prop)와 커널 VM 파라미터(service.sh)를 완화하는 Magisk 모듈을 설치합니다. 설치 또는 삭제 후 재부팅해야 합니다.", style = MaterialTheme.typography.bodyMedium)
+                    Text(when (state.memoryLimitStatus) {
+                        "pending" -> "설치됨 · 재부팅 필요"
+                        "remove" -> "삭제 예약 · 재부팅 필요"
+                        "disabled" -> "모듈 비활성화됨"
+                        "installed" -> "설치됨"
+                        else -> "설치되지 않음"
+                    }, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
