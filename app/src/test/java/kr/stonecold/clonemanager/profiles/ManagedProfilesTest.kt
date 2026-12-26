@@ -74,6 +74,17 @@ class ManagedProfilesTest {
         }
         assertTrue(runCatching { ProfileRepository(runner, store).stop(10) }.isFailure)
     }
+    @Test fun acceptsBlankStopSuccessOutput() = runBlocking {
+        val store = Store().apply { put(ProfileIdentity(10, 10, 0, "android.os.usertype.profile.CLONE")) }
+        val runner = object : RootRunner {
+            override suspend fun run(command: RootCommand) = when (command) {
+                RootCommand.UserDetails -> RootResult(0, dump, "")
+                is RootCommand.StopUser -> RootResult(0, "", "")
+                else -> RootResult(0, "", "")
+            }
+        }
+        assertTrue(runCatching { ProfileRepository(runner, store).stop(10) }.isSuccess)
+    }
     @Test fun rejectsActivityLaunchErrorsEvenWithZeroExitCode() = runBlocking {
         val store = Store()
         val identity = ProfileIdentity(10, 10, 0, "android.os.usertype.profile.CLONE")
