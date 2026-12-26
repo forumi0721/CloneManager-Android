@@ -272,7 +272,19 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val current = identities.firstOrNull { it.id == id && it.type in kr.stonecold.clonemanager.profiles.SUPPORTED_USER_TYPES }
         check(current != null && current == profileIdentities[id]) { "프로필이 변경되었습니다. 새로고침 후 다시 시도하세요." }
         withContext(Dispatchers.IO) { badgeStore.set(id, current.serial, color) }
-        mutableState.value = mutableState.value.copy(badgeColors = if (color == null) mutableState.value.badgeColors - id else mutableState.value.badgeColors + (id to color), message = "색상을 저장했습니다. 런처를 다시 시작하면 적용됩니다.")
+        restartLauncherBestEffort()
+        mutableState.value = mutableState.value.copy(badgeColors = if (color == null) mutableState.value.badgeColors - id else mutableState.value.badgeColors + (id to color), message = "색상을 저장하고 런처를 다시 시작했습니다.")
+    }
+
+    private suspend fun restartLauncherBestEffort() {
+        val owner = ownerId ?: return
+        val home = currentHome ?: runCatching { repository.activeHome(owner) }.getOrNull() ?: return
+        try {
+            root.run(RootCommand.RestartLauncher(owner, home))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     fun refreshLauncher() = operation {
@@ -346,8 +358,8 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
     fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
-    fun start(id: Int) = operation { repository.start(id); reload() }
-    fun stop(id: Int) = operation { repository.stop(id); reload() }
+    fun start(id: Int) = operation { repository.start(id); restartLauncherBestEffort(); reload() }
+    fun stop(id: Int) = operation { repository.stop(id); restartLauncherBestEffort(); reload() }
     fun rename(id: Int, name: String) = operation {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "새 이름을 입력하세요." }

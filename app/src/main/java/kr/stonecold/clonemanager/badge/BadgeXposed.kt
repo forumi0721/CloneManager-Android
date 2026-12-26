@@ -84,7 +84,7 @@ class BadgeXposed : XposedModule() {
                     val id = user.hashCode()
                     if (id <= 0 || result == null) return@runCatching
                     val color = queryBadgeColor(context, user) ?: return@runCatching
-                    val badge = ColorBadge(color)
+                    val badge = ColorBadge(color, isUserStopped(context, user))
                     if (setter != null) setter.invoke(result, badge) else {
                         badge.callback = result as? Drawable.Callback
                         badgeField!!.set(result, badge)
@@ -110,7 +110,7 @@ class BadgeXposed : XposedModule() {
                 val icon = chain.args[0] as? Drawable ?: return@intercept result
                 val user = chain.args[1] as? UserHandle ?: return@intercept result
                 val color = queryBadgeColor(context, user) ?: return@intercept result
-                BadgedIconDrawable(icon, ColorBadge(color))
+                BadgedIconDrawable(icon, ColorBadge(color, isUserStopped(context, user)))
             }
             Log.i("CloneManager", "UserBadgedIcon hook installed: $packageName")
         }.onFailure { Log.w("CloneManager", "UserBadgedIcon hook unavailable: $packageName", it) }
@@ -182,6 +182,11 @@ class BadgeXposed : XposedModule() {
         }.onFailure { Log.w("CloneManager", "Launcher merge work tab hook unavailable: $packageName", it) }
     }
 
+    private fun isUserStopped(context: Context, user: UserHandle): Boolean = runCatching {
+        val um = context.getSystemService(UserManager::class.java) ?: return@runCatching false
+        !um.isUserRunning(user) || um.isQuietModeEnabled(user)
+    }.getOrDefault(false)
+
     private fun queryBadgeColor(context: Context, user: UserHandle): Int? {
         val id = user.hashCode()
         if (id <= 0) return null
@@ -222,17 +227,32 @@ private class BadgedIconDrawable(
     @Deprecated("Deprecated in Android") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
 
-private class ColorBadge(private val color: Int) : Drawable() {
+private class ColorBadge(private val color: Int, private val stopped: Boolean = false) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun draw(canvas: Canvas) {
         val b = bounds
         canvas.withTranslation(b.left.toFloat(), b.top.toFloat()) {
             scale(b.width() / 24f, b.height() / 24f)
-            paint.color = color; drawCircle(12f, 12f, 11f, paint)
-            paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
-            drawRoundRect(6f, 5f, 15f, 14f, 2f, 2f, paint)
-            drawRoundRect(9f, 10f, 18f, 19f, 2f, 2f, paint)
-            paint.style = Paint.Style.FILL
+            if (stopped) {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(230, 32, 32, 32)
+                drawCircle(12f, 12f, 11f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                paint.color = color
+                drawCircle(12f, 12f, 9.75f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                drawRoundRect(8f, 7f, 10.6f, 17f, 1f, 1f, paint)
+                drawRoundRect(13.4f, 7f, 16f, 17f, 1f, 1f, paint)
+            } else {
+                paint.style = Paint.Style.FILL
+                paint.color = color; drawCircle(12f, 12f, 11f, paint)
+                paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f
+                drawRoundRect(6f, 5f, 15f, 14f, 2f, 2f, paint)
+                drawRoundRect(9f, 10f, 18f, 19f, 2f, 2f, paint)
+                paint.style = Paint.Style.FILL
+            }
         }
     }
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
