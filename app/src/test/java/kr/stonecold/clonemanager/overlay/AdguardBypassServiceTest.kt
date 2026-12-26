@@ -50,7 +50,7 @@ if [ -f "${'$'}TEST_INSTALLED" ]; then echo package:com.adguard.android; fi
                     environment()["TEST_FAILURE"] = File(dir, "pm-failure").absolutePath
                     redirectErrorStream(true)
                 }.start()
-                process.inputStream.bufferedReader().readText()
+                process.inputStream.copyTo(java.io.OutputStream.nullOutputStream())
                 return process.waitFor()
             }
             val original = "-A OUTPUT -m owner ! --uid-owner 0-99999 -j RETURN\n-A OUTPUT -j ADGUARD_OUTPUT\n"

@@ -55,7 +55,7 @@ class BadgeXposed : XposedModule() {
                 }.getOrDefault(false)
                 if (shouldHide) 3 else result
             }
-        }
+        }.onFailure { Log.w("CloneManager", "Settings hook unavailable", it) }
     }
 
     private fun installBadgeHook(classLoader: ClassLoader, packageName: String, implementation: String, itemPackage: String) {
@@ -86,7 +86,7 @@ class BadgeXposed : XposedModule() {
                         badgeField!!.set(result, badge)
                         (result as? Drawable)?.invalidateSelf()
                     }
-                }
+                }.onFailure { Log.w("CloneManager", "Badge update failed", it) }
                 result
             }
             Log.i("CloneManager", "$implementation badge hook installed: $packageName")
