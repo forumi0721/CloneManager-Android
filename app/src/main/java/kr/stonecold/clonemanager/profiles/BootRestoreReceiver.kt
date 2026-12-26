@@ -6,6 +6,7 @@ import android.content.Intent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kr.stonecold.clonemanager.root.RootCommand
 import kr.stonecold.clonemanager.root.SuRootRunner
@@ -22,6 +23,7 @@ class BootRestoreReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                delay(3000)
                 val root = SuRootRunner()
                 val repository = ProfileRepository(root, OwnedProfileStore(appContext))
                 for (id in stoppedIds) {
