@@ -99,6 +99,7 @@ data class CloneManagerUiState(
     val hideLauncherSettings: Boolean = false,
     val mergeLauncherWorkTab: Boolean = false,
     val showAllLauncherClones: Boolean = true,
+    val restoreStoppedOnBoot: Boolean = false,
     val message: String? = null,
     val error: String? = null,
 )
@@ -112,6 +113,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     private var ownerId: Int? = null
     private var profileIdentities: Map<Int, ProfileIdentity> = emptyMap()
     private val badgeStore = BadgeStore(application)
+    private val bootRestoreStore = kr.stonecold.clonemanager.profiles.BootRestoreStore(application)
     private var currentHome: String? = null
 
     init {
@@ -192,12 +194,13 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val hideLauncherSettings = withContext(Dispatchers.IO) { badgeStore.isHideLauncherSettings() }
         val mergeLauncherWorkTab = withContext(Dispatchers.IO) { badgeStore.isMergeLauncherWorkTab() }
         val showAllLauncherClones = withContext(Dispatchers.IO) { badgeStore.isShowAllLauncherClones() }
+        val restoreStoppedOnBoot = withContext(Dispatchers.IO) { bootRestoreStore.isEnabled() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), currentHome = currentHome, managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
             profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), memoryLimitStatus = modules.memoryLimitStatus(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
-            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, mergeLauncherWorkTab = mergeLauncherWorkTab, showAllLauncherClones = showAllLauncherClones)
+            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, mergeLauncherWorkTab = mergeLauncherWorkTab, showAllLauncherClones = showAllLauncherClones, restoreStoppedOnBoot = restoreStoppedOnBoot)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -358,8 +361,35 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         }
     }
     fun dismissBulkProgress() { if (mutableState.value.bulkProgress?.complete == true) mutableState.value = mutableState.value.copy(bulkProgress = null) }
-    fun start(id: Int) = operation { repository.start(id); restartLauncherBestEffort(); reload() }
-    fun stop(id: Int) = operation { repository.stop(id); restartLauncherBestEffort(); reload() }
+    fun setRestoreStoppedOnBoot(enabled: Boolean) = operation {
+        withContext(Dispatchers.IO) {
+            bootRestoreStore.setEnabled(enabled)
+            if (enabled) {
+                val stoppedManaged = mutableState.value.profiles
+                    .filter { it.id in mutableState.value.managed && !it.running }
+                    .map { it.id }
+                    .toSet()
+                bootRestoreStore.setStoppedIds(stoppedManaged)
+            }
+        }
+        mutableState.value = mutableState.value.copy(
+            restoreStoppedOnBoot = enabled,
+            message = if (enabled) "재부팅 시 현재 중지된 프로필 상태를 복구합니다." else "재부팅 시 중지 상태 복구를 해제했습니다.",
+        )
+    }
+
+    fun start(id: Int) = operation {
+        repository.start(id)
+        withContext(Dispatchers.IO) { bootRestoreStore.markStarted(id) }
+        restartLauncherBestEffort()
+        reload()
+    }
+    fun stop(id: Int) = operation {
+        repository.stop(id)
+        withContext(Dispatchers.IO) { bootRestoreStore.markStopped(id) }
+        restartLauncherBestEffort()
+        reload()
+    }
     fun rename(id: Int, name: String) = operation {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "새 이름을 입력하세요." }

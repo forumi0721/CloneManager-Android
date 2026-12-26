@@ -507,6 +507,21 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                 }
             }
         }
+        item {
+            Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("재부팅 시 중지 상태 복구", style = MaterialTheme.typography.titleLarge)
+                        Switch(
+                            checked = state.restoreStoppedOnBoot,
+                            enabled = enabled,
+                            onCheckedChange = { model.setRestoreStoppedOnBoot(it) },
+                        )
+                    }
+                    Text("재부팅 후 이전에 중지해 둔 프로필을 자동으로 다시 중지하고 런처를 한 번 재기동합니다.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         if (state.adguardInstalled) item {
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
