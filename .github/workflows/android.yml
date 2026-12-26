@@ -215,6 +215,40 @@ jobs:
           body_path: dist/release-notes.md
           files: dist/private/*.apk
           fail_on_unmatched_files: true
+      - name: Prune old releases in distribution repository
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.ANDROID_RELEASE_PUBLISH_TOKEN }}
+          RELEASE_REPOSITORY: ${{ vars.ANDROID_RELEASE_REPOSITORY || 'forumi0721/App-Release-Android' }}
+          APP_NAME: ${{ github.event.repository.name }}
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import json, os, subprocess, urllib.parse
+
+          repo = os.environ["RELEASE_REPOSITORY"]
+          prefix = os.environ["APP_NAME"] + "/"
+          keep = 3
+
+          raw = subprocess.check_output(
+              ["gh", "api", "--paginate", f"repos/{repo}/releases?per_page=100"],
+              text=True,
+          )
+          releases = json.loads(raw)
+          matched = [r for r in releases if r.get("tag_name", "").startswith(prefix)]
+          matched.sort(key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True)
+
+          for r in matched[keep:]:
+              tag = r["tag_name"]
+              rid = r["id"]
+              print(f"Deleting old release {tag} (id={rid})")
+              subprocess.check_call(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rid}"])
+              encoded_tag = urllib.parse.quote(tag, safe="")
+              subprocess.run(
+                  ["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{encoded_tag}"],
+                  check=False,
+              )
+          PYCODE
       - name: Publish public APK to source repository
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v3
