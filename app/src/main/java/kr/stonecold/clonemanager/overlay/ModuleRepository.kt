@@ -63,25 +63,34 @@ class ModuleRepository(private val context: Context, private val root: RootRunne
         execute(RootCommand.RemoveAdguardBypass)
     }
 
-    suspend fun installMemoryLimit() = withContext(Dispatchers.IO) {
-        val kind = memoryLimitStatus()
-        check(canInstallModule(kind)) { "모듈 삭제가 예약되었습니다. 재부팅 후 설치하세요." }
+    suspend fun installMemoryLimit(enableLmkd: Boolean = true, enableVm: Boolean = true) = withContext(Dispatchers.IO) {
+        require(enableLmkd || enableVm) { "최소 한 가지 옵션을 선택하세요." }
+        val status = memoryLimitStatus()
+        check(status.kind != "stonecoldconf") { "StoneColdConf에서 이미 메모리 제한 해제가 적용 중입니다." }
+        check(canInstallModule(status.kind)) { "모듈 삭제가 예약되었습니다. 재부팅 후 설치하세요." }
         val dir = File(context.cacheDir, "memory-${UUID.randomUUID().toString().replace("-", "")}")
         check(dir.mkdirs()) { "작업 디렉터리를 만들 수 없습니다." }
         try {
-            val zip = MemoryLimitPackage.create(File(dir, "module.zip"))
+            val zip = MemoryLimitPackage.create(File(dir, "module.zip"), enableLmkd, enableVm)
             execute(RootCommand.InstallModule(zip, context.cacheDir))
         } finally { dir.deleteRecursively() }
     }
 
-    suspend fun memoryLimitStatus(): String {
-        val kind = moduleKind(execute(RootCommand.MemoryLimitStatus))
-        check(kind in setOf("absent", "pending", "installed", "disabled", "remove")) { "메모리 제한 모듈 상태를 확인할 수 없습니다." }
-        return kind
+    suspend fun memoryLimitStatus(): MemoryLimitStatus {
+        val lines = execute(RootCommand.MemoryLimitStatus).lineSequence().map(String::trim).toList()
+        val kind = lines.firstOrNull().orEmpty()
+        check(kind in setOf("absent", "pending", "installed", "disabled", "remove", "stonecoldconf")) { "메모리 제한 모듈 상태를 확인할 수 없습니다." }
+        if (kind != "installed" || lines.size == 1) return MemoryLimitStatus(kind)
+        val props = java.util.Properties().apply { lines.drop(1).joinToString("\n").reader().use(::load) }
+        return MemoryLimitStatus(
+            kind = kind,
+            lmkd = props.getProperty("lmkd", "true").toBooleanStrictOrNull() ?: true,
+            vm = props.getProperty("vm", "true").toBooleanStrictOrNull() ?: true,
+        )
     }
 
     suspend fun removeMemoryLimit() {
-        check(memoryLimitStatus() in setOf("installed", "disabled", "pending")) { "삭제할 메모리 제한 모듈을 찾을 수 없습니다." }
+        check(memoryLimitStatus().kind in setOf("installed", "disabled", "pending")) { "삭제할 메모리 제한 모듈을 찾을 수 없습니다." }
         execute(RootCommand.RemoveMemoryLimit)
     }
 
@@ -132,3 +141,5 @@ fun shouldGenerate(state: ModuleState, limits: Limits, reinstall: Boolean = fals
 fun canInstallModule(kind: String): Boolean = kind in setOf("absent", "installed", "disabled", "pending")
 
 data class AdguardBypassStatus(val kind: String = "absent", val ruleActive: Boolean = false, val ruleError: Boolean = false)
+
+data class MemoryLimitStatus(val kind: String = "absent", val lmkd: Boolean = true, val vm: Boolean = true)

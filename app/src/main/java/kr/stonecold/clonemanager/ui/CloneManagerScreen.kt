@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -489,31 +490,60 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
             }
         }
         item {
-            val memoryChecked = state.memoryLimitStatus in setOf("installed", "pending")
+            var enableLmkd by remember { mutableStateOf(true) }
+            var enableVm by remember { mutableStateOf(true) }
+            val memStatus = state.memoryLimitStatus
+            LaunchedEffect(memStatus.kind, memStatus.lmkd, memStatus.vm) {
+                if (memStatus.kind == "installed") {
+                    enableLmkd = memStatus.lmkd
+                    enableVm = memStatus.vm
+                }
+            }
+            val blockedByConf = memStatus.kind == "stonecoldconf"
             Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("메모리 제한 해제", style = MaterialTheme.typography.titleLarge)
-                        Switch(
-                            checked = memoryChecked,
-                            enabled = enabled && state.memoryLimitStatus != "remove",
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    confirm(Confirmation("메모리 제한 해제 모듈 설치", "lmkd(system.prop)와 커널 VM 파라미터(service.sh)를 완화하는 Magisk 모듈을 설치합니다. 재부팅 후 적용됩니다.") { model.installMemoryLimit() })
-                                } else {
-                                    confirm(Confirmation("메모리 제한 해제 모듈 삭제", "메모리 제한 해제 모듈 삭제를 예약합니다. 재부팅 후 제거됩니다.") { model.removeMemoryLimit() })
-                                }
-                            },
-                        )
-                    }
-                    Text("lmkd(system.prop)와 커널 VM 파라미터(service.sh)를 완화하는 Magisk 모듈을 설치합니다. 설치 또는 삭제 후 재부팅해야 합니다.", style = MaterialTheme.typography.bodyMedium)
-                    Text(when (state.memoryLimitStatus) {
+                    Text("메모리 제한 해제", style = MaterialTheme.typography.titleLarge)
+                    Text("원하는 항목을 선택해 Magisk 모듈로 설치합니다. 설치 또는 삭제 후 재부팅해야 합니다.")
+                    Text(when (memStatus.kind) {
+                        "stonecoldconf" -> "StoneColdConf에서 적용 중 (우선 적용)"
                         "pending" -> "설치됨 · 재부팅 필요"
                         "remove" -> "삭제 예약 · 재부팅 필요"
                         "disabled" -> "모듈 비활성화됨"
-                        "installed" -> "설치됨"
+                        "installed" -> {
+                            val parts = buildList {
+                                if (memStatus.lmkd) add("LMKD")
+                                if (memStatus.vm) add("VM")
+                            }.joinToString(" · ")
+                            if (parts.isNotEmpty()) "적용됨 · $parts" else "설치됨"
+                        }
                         else -> "설치되지 않음"
                     }, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = enableLmkd, onCheckedChange = { enableLmkd = it }, enabled = enabled && !blockedByConf)
+                        Column(Modifier.weight(1f)) {
+                            Text("LMKD 완화 (system.prop)", style = MaterialTheme.typography.bodyLarge)
+                            Text("메모리 부족 시 앱 강제 종료(lmkd) 임계치를 완화합니다.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = enableVm, onCheckedChange = { enableVm = it }, enabled = enabled && !blockedByConf)
+                        Column(Modifier.weight(1f)) {
+                            Text("커널 VM 튜닝 (service.sh)", style = MaterialTheme.typography.bodyLarge)
+                            Text("swappiness·watermark·vfs_cache_pressure를 조정합니다.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    ModuleButtons(
+                        installEnabled = enabled && !blockedByConf && (enableLmkd || enableVm) && memStatus.kind != "remove",
+                        deleteEnabled = enabled && memStatus.kind in setOf("installed", "disabled", "pending"),
+                        onInstall = {
+                            val selectedText = buildList {
+                                if (enableLmkd) add("LMKD 완화")
+                                if (enableVm) add("커널 VM 튜닝")
+                            }.joinToString(" · ")
+                            confirm(Confirmation("메모리 제한 해제 모듈 설치", "$selectedText 설정으로 모듈을 설치하거나 재설치합니다. 재부팅 후 적용됩니다.") { model.installMemoryLimit(enableLmkd, enableVm) })
+                        },
+                        onDelete = { confirm(Confirmation("메모리 제한 해제 모듈 삭제", "메모리 제한 해제 모듈 삭제를 예약합니다. 재부팅 후 제거됩니다.") { model.removeMemoryLimit() }) },
+                    )
                 }
             }
         }

@@ -73,7 +73,7 @@ if [ -f "${'$'}dir/module.prop" ]; then
   elif command -v magisk >/dev/null 2>&1; then touch "${'$'}dir/remove"
   else echo 'Unsupported root manager'; exit 1; fi
 elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; fi"""
-    RootCommand.MemoryLimitStatus -> "if [ -f /data/adb/modules/clonemanager-memory/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-memory/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-memory/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-memory/module.prop ]; then echo installed; else echo absent; fi"
+    RootCommand.MemoryLimitStatus -> "if [ -f /data/adb/modules/stonecold-conf/module.prop ] && [ ! -f /data/adb/modules/stonecold-conf/disable ] && [ ! -f /data/adb/modules/stonecold-conf/remove ] && grep -Eq '^(lmkd_relax_choice|vm_tune_choice)=Y$' /data/adb/modules/stonecold-conf/config.prop 2>/dev/null; then echo stonecoldconf; elif [ -f /data/adb/modules/clonemanager-memory/remove ]; then echo remove; elif [ -f /data/adb/modules_update/clonemanager-memory/module.prop ]; then echo pending; elif [ -f /data/adb/modules/clonemanager-memory/disable ]; then echo disabled; elif [ -f /data/adb/modules/clonemanager-memory/module.prop ]; then echo installed; cat /data/adb/modules/clonemanager-memory/clonemanager.properties 2>/dev/null || true; else echo absent; fi"
     RootCommand.RemoveMemoryLimit -> """set -e
 id=clonemanager-memory
 dir=/data/adb/modules/clonemanager-memory

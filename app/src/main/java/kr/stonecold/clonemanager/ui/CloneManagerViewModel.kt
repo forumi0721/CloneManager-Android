@@ -22,6 +22,7 @@ import kr.stonecold.clonemanager.overlay.Limits
 import kr.stonecold.clonemanager.overlay.ModuleRepository
 import kr.stonecold.clonemanager.overlay.ModuleState
 import kr.stonecold.clonemanager.overlay.AdguardBypassStatus
+import kr.stonecold.clonemanager.overlay.MemoryLimitStatus
 import kr.stonecold.clonemanager.root.RootCommand
 import kr.stonecold.clonemanager.root.SuRootRunner
 import kotlinx.coroutines.CancellationException
@@ -90,7 +91,7 @@ data class CloneManagerUiState(
     val cloneLimit: Int? = null,
     val remainingClones: Int? = null,
     val moduleStatus: ModuleState = ModuleState.Absent,
-    val memoryLimitStatus: String = "absent",
+    val memoryLimitStatus: MemoryLimitStatus = MemoryLimitStatus(),
     val adguardInstalled: Boolean = false,
     val adguardBypass: AdguardBypassStatus = AdguardBypassStatus(),
     val settingsHideSupported: Boolean = false,
@@ -431,8 +432,8 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(adguardBypass = status, message = if (status.kind == "absent") "재부팅 전 우회 모듈 설치를 취소했습니다." else "우회 규칙을 정리하고 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
     }
 
-    fun installMemoryLimit() = operation {
-        modules.installMemoryLimit()
+    fun installMemoryLimit(enableLmkd: Boolean, enableVm: Boolean) = operation {
+        modules.installMemoryLimit(enableLmkd, enableVm)
         val status = modules.memoryLimitStatus()
         mutableState.value = mutableState.value.copy(memoryLimitStatus = status, message = "메모리 제한 해제 모듈이 설치되었습니다. 재부팅 후 적용됩니다.")
     }
@@ -440,7 +441,7 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     fun removeMemoryLimit() = operation {
         modules.removeMemoryLimit()
         val status = modules.memoryLimitStatus()
-        mutableState.value = mutableState.value.copy(memoryLimitStatus = status, message = if (status == "absent") "재부팅 전 메모리 제한 해제 모듈 설치를 취소했습니다." else "메모리 제한 해제 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
+        mutableState.value = mutableState.value.copy(memoryLimitStatus = status, message = if (status.kind == "absent") "재부팅 전 메모리 제한 해제 모듈 설치를 취소했습니다." else "메모리 제한 해제 모듈 삭제를 예약했습니다. 재부팅 후 제거 상태를 확인하세요.")
     }
 
     fun removeModule() = operation {
