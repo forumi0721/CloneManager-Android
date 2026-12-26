@@ -72,6 +72,10 @@ private val profileOptimizationDisablePackages = listOf(
     "com.google.android.setupwizard",
     "com.google.android.apps.carrier.carrierwifi",
     "com.google.android.healthconnect.controller",
+    "com.xiaomi.settings",
+    "com.xiaomi.parts",
+    "org.lineageos.xiaomiparts",
+    "org.lineageos.lineageparts",
 )
 
 private const val CLONE_MANAGER_PACKAGE = "kr.stonecold.clonemanager"
