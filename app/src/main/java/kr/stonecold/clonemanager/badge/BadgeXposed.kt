@@ -120,16 +120,19 @@ class BadgeXposed : XposedModule() {
         if (!packageName.contains("launcher", ignoreCase = true)) return
         val launcherAppsClass = runCatching { classLoader.loadClass("android.content.pm.LauncherApps") }.getOrNull() ?: return
         val lastHide = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+        val lastHidePlayStore = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+        val lastHiddenPackages = java.util.concurrent.ConcurrentHashMap<Int, Set<String>>()
         runCatching {
             val contextField = launcherAppsClass.getDeclaredField("mContext").apply { isAccessible = true }
             val method = launcherAppsClass.getDeclaredMethod("getActivityList", String::class.java, UserHandle::class.java).apply { isAccessible = true }
             hook(method).intercept { chain ->
                 val result = chain.proceed() as? List<*> ?: return@intercept null
                 val user = chain.args[1] as? UserHandle ?: return@intercept result
-                if (user.hashCode() <= 0) return@intercept result
+                val userId = user.hashCode()
+                if (userId <= 0) return@intercept result
                 val instance = chain.thisObject ?: return@intercept result
                 val context = runCatching { contextField.get(instance) as? Context }.getOrNull() ?: return@intercept result
-                val shouldHide = runCatching {
+                val shouldHideSettings = runCatching {
                     val response = context.contentResolver.call(
                         "content://kr.stonecold.clonemanager.badge".toUri(),
                         "hide_launcher_settings",
@@ -138,12 +141,33 @@ class BadgeXposed : XposedModule() {
                     ) ?: return@runCatching lastHide.get() ?: false
                     response.getBoolean("hide", false).also { lastHide.set(it) }
                 }.getOrDefault(lastHide.get() ?: false)
-                if (!shouldHide) return@intercept result
+                val shouldHidePlayStore = runCatching {
+                    val response = context.contentResolver.call(
+                        "content://kr.stonecold.clonemanager.badge".toUri(),
+                        "hide_launcher_playstore",
+                        null,
+                        null,
+                    ) ?: return@runCatching lastHidePlayStore.get() ?: false
+                    response.getBoolean("hide", false).also { lastHidePlayStore.set(it) }
+                }.getOrDefault(lastHidePlayStore.get() ?: false)
+                val hiddenPackages = runCatching {
+                    val response = context.contentResolver.call(
+                        "content://kr.stonecold.clonemanager.badge".toUri(),
+                        "hidden_launcher_packages",
+                        null,
+                        Bundle().apply { putInt("id", userId) },
+                    ) ?: return@runCatching lastHiddenPackages[userId].orEmpty()
+                    response.getStringArrayList("packages")?.toSet().orEmpty().also { lastHiddenPackages[userId] = it }
+                }.getOrDefault(lastHiddenPackages[userId].orEmpty())
+                if (!shouldHideSettings && !shouldHidePlayStore && hiddenPackages.isEmpty()) return@intercept result
                 result.filterNot { info ->
                     val component = runCatching {
                         info?.javaClass?.getMethod("getComponentName")?.invoke(info) as? android.content.ComponentName
                     }.getOrNull()
-                    component?.packageName == "com.android.settings"
+                    val pkg = component?.packageName
+                    (shouldHideSettings && pkg == "com.android.settings") ||
+                        (shouldHidePlayStore && pkg == "com.android.vending") ||
+                        (pkg != null && pkg in hiddenPackages)
                 }
             }
             Log.i("CloneManager", "Launcher hide settings hook installed: $packageName")

@@ -110,6 +110,8 @@ data class CloneManagerUiState(
     val selectedId: Int? = null,
     val ownerApps: List<AppEntry> = emptyList(),
     val profileApps: Set<String> = emptySet(),
+    val profileAllPackages: Set<String> = emptySet(),
+    val hiddenLauncherPackages: Set<String> = emptySet(),
     val systemApps: List<AppEntry> = emptyList(),
     val disabledSystemApps: Set<String> = emptySet(),
     val maxUsers: Int? = null,
@@ -124,6 +126,7 @@ data class CloneManagerUiState(
     val settingsHookScoped: Boolean = false,
     val hideClonedAppsMenu: Boolean = false,
     val hideLauncherSettings: Boolean = false,
+    val hideLauncherPlayStore: Boolean = false,
     val mergeLauncherWorkTab: Boolean = false,
     val showAllLauncherClones: Boolean = true,
     val restoreStoppedOnBoot: Boolean = false,
@@ -219,15 +222,19 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         val settingsHookScoped = XposedStatus.scope.value?.contains(SETTINGS_PACKAGE) == true
         val hideClonedAppsMenu = withContext(Dispatchers.IO) { badgeStore.isHideClonedAppsMenu() }
         val hideLauncherSettings = withContext(Dispatchers.IO) { badgeStore.isHideLauncherSettings() }
+        val hideLauncherPlayStore = withContext(Dispatchers.IO) { badgeStore.isHideLauncherPlayStore() }
         val mergeLauncherWorkTab = withContext(Dispatchers.IO) { badgeStore.isMergeLauncherWorkTab() }
         val showAllLauncherClones = withContext(Dispatchers.IO) { badgeStore.isShowAllLauncherClones() }
         val restoreStoppedOnBoot = withContext(Dispatchers.IO) { bootRestoreStore.isEnabled() }
         val system = selected?.let { systemAppState(it) } ?: (emptyList<AppEntry>() to emptySet())
         mutableState.value = mutableState.value.copy(rootStatus = "사용 가능", profiles = profiles, badgeColors = badgeColors, badgeLauncher = availableBadgeLauncher(currentHome, XposedStatus.scope.value), detectedBadgeLauncher = detectedBadgeLauncher(currentHome), currentHome = currentHome, managed = managed,
             ownerApps = apps, selectedId = selected, systemApps = system.first, disabledSystemApps = system.second,
-            profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(), maxUsers = max, maxRunning = running,
+            profileApps = selected?.let { repository.packages(it, true).toSet() } ?: emptySet(),
+            profileAllPackages = selected?.let { repository.packages(it).toSet() } ?: emptySet(),
+            hiddenLauncherPackages = selected?.let { withContext(Dispatchers.IO) { badgeStore.hiddenLauncherPackages(it) } } ?: emptySet(),
+            maxUsers = max, maxRunning = running,
             cloneLimit = cloneLimit, remainingClones = estimateAdditionalClones(max, cloneLimit, profiles.size, profiles.count { it.isClone }), moduleStatus = modules.status(), memoryLimitStatus = modules.memoryLimitStatus(), adguardInstalled = adguardInstalled, adguardBypass = bypassStatus,
-            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, mergeLauncherWorkTab = mergeLauncherWorkTab, showAllLauncherClones = showAllLauncherClones, restoreStoppedOnBoot = restoreStoppedOnBoot)
+            settingsHideSupported = settingsHideSupported, settingsHookScoped = settingsHookScoped, hideClonedAppsMenu = hideClonedAppsMenu, hideLauncherSettings = hideLauncherSettings, hideLauncherPlayStore = hideLauncherPlayStore, mergeLauncherWorkTab = mergeLauncherWorkTab, showAllLauncherClones = showAllLauncherClones, restoreStoppedOnBoot = restoreStoppedOnBoot)
     }
 
     private suspend fun systemAppState(id: Int): Pair<List<AppEntry>, Set<String>> {
@@ -281,6 +288,25 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         )
     }
 
+    fun setHideLauncherPlayStore(hide: Boolean) = operation {
+        withContext(Dispatchers.IO) { badgeStore.setHideLauncherPlayStore(hide) }
+        restartLauncherBestEffort()
+        mutableState.value = mutableState.value.copy(
+            hideLauncherPlayStore = hide,
+            message = if (hide) "런처에서 클론 프로필의 PlayStore를 숨기고 런처를 다시 시작했습니다." else "런처에서 클론 프로필의 PlayStore 숨김을 해제하고 런처를 다시 시작했습니다.",
+        )
+    }
+
+    fun setLauncherPackageHidden(id: Int, packageName: String, hidden: Boolean) = operation {
+        withContext(Dispatchers.IO) { badgeStore.setLauncherPackageHidden(id, packageName, hidden) }
+        restartLauncherBestEffort()
+        val updated = withContext(Dispatchers.IO) { badgeStore.hiddenLauncherPackages(id) }
+        mutableState.value = mutableState.value.copy(
+            hiddenLauncherPackages = updated,
+            message = if (hidden) "런처에서 $packageName 앱을 숨기고 런처를 다시 시작했습니다." else "런처에서 $packageName 앱을 다시 표시하고 런처를 다시 시작했습니다.",
+        )
+    }
+
     fun setMergeLauncherWorkTab(merge: Boolean) = operation {
         withContext(Dispatchers.IO) { badgeStore.setMergeLauncherWorkTab(merge) }
         mutableState.value = mutableState.value.copy(
@@ -328,7 +354,14 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
     fun refresh() = operation { reload() }
     fun select(id: Int) = operation {
         val system = systemAppState(id)
-        mutableState.value = mutableState.value.copy(selectedId = id, profileApps = repository.packages(id, true).toSet(), systemApps = system.first, disabledSystemApps = system.second)
+        mutableState.value = mutableState.value.copy(
+            selectedId = id,
+            profileApps = repository.packages(id, true).toSet(),
+            profileAllPackages = repository.packages(id).toSet(),
+            hiddenLauncherPackages = withContext(Dispatchers.IO) { badgeStore.hiddenLauncherPackages(id) },
+            systemApps = system.first,
+            disabledSystemApps = system.second,
+        )
     }
     fun create(name: String, userType: String = kr.stonecold.clonemanager.profiles.CLONE_USER_TYPE) = operation {
         mutableState.value = mutableState.value.copy(creationProgress = "프로필 생성 중")

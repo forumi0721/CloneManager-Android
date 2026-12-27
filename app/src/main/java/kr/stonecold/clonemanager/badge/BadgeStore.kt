@@ -27,6 +27,10 @@ class BadgeStore(context: Context) {
     fun setHideLauncherSettings(hide: Boolean) {
         check(prefs.edit().putBoolean("hide_launcher_settings", hide).commit()) { "설정을 저장하지 못했습니다." }
     }
+    fun isHideLauncherPlayStore(): Boolean = prefs.getBoolean("hide_launcher_playstore", false)
+    fun setHideLauncherPlayStore(hide: Boolean) {
+        check(prefs.edit().putBoolean("hide_launcher_playstore", hide).commit()) { "설정을 저장하지 못했습니다." }
+    }
     fun isMergeLauncherWorkTab(): Boolean = prefs.getBoolean("merge_launcher_work_tab", false)
     fun setMergeLauncherWorkTab(merge: Boolean) {
         check(prefs.edit().putBoolean("merge_launcher_work_tab", merge).commit()) { "설정을 저장하지 못했습니다." }
@@ -34,5 +38,11 @@ class BadgeStore(context: Context) {
     fun isShowAllLauncherClones(): Boolean = prefs.getBoolean("show_all_launcher_clones", true)
     fun setShowAllLauncherClones(show: Boolean) {
         check(prefs.edit().putBoolean("show_all_launcher_clones", show).commit()) { "설정을 저장하지 못했습니다." }
+    }
+    fun hiddenLauncherPackages(userId: Int): Set<String> =
+        prefs.getStringSet("hidden_launcher_pkgs_$userId", emptySet()).orEmpty().toSet()
+    fun setLauncherPackageHidden(userId: Int, packageName: String, hidden: Boolean) {
+        val updated = hiddenLauncherPackages(userId).let { if (hidden) it + packageName else it - packageName }
+        check(prefs.edit().putStringSet("hidden_launcher_pkgs_$userId", updated).commit()) { "설정을 저장하지 못했습니다." }
     }
 }

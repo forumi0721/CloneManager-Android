@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -97,7 +98,7 @@ fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel)
     val tabs = remember {
         listOf(
             AppTabItem(id = "users", label = "사용자"),
-            AppTabItem(id = "apps", label = "앱"),
+            AppTabItem(id = "apps", label = "프로필"),
             AppTabItem(id = "settings", label = "설정"),
         )
     }
@@ -345,7 +346,7 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
     ScreenColumn {
         item {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("앱 복제", style = MaterialTheme.typography.headlineMedium)
+                Text("프로필 관리", style = MaterialTheme.typography.headlineMedium)
                 var showUserMenu by remember { mutableStateOf(false) }
                 Box {
                     val current = profiles.firstOrNull { it.id == selected }
@@ -369,16 +370,41 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                 } else {
                     Text("사용자 $selected · ${if (managed) "관리 중" else "읽기 전용"}")
                     if (!managed) Text("앱을 변경하려면 사용자 화면에서 관리 대상으로 가져오세요.")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { model.start(selected) }, enabled = enabled) { Text("시작") }
-                        OutlinedButton(onClick = { model.stop(selected) }, enabled = enabled) { Text("중지") }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { confirm(Confirmation("PlayStore 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installPlayStore(selected) }) }, enabled = enabled) { Text("PlayStore 설치") }
-                        TextButton(onClick = {
-                            val extra = if (state.deviceOptimizations.isNotEmpty()) "\n기기별 최적화: " + state.deviceOptimizations.joinToString(", ") else ""
-                            confirm(Confirmation("프로필 최적화", "사용자 ${selected}에서 메모리를 많이 사용하는 불필요한 백그라운드 앱(as, wellbeing, tts, turbo 등)을 비활성화하고 기기별 최적화를 함께 적용합니다.$extra") { model.optimizeProfile(selected) })
-                        }, enabled = enabled) { Text("프로필 최적화") }
+                    val playStoreActive = "com.android.vending" in state.profileAllPackages && "com.android.vending" !in state.disabledSystemApps
+                    val settingsInstalled = "com.android.settings" in state.profileAllPackages
+                    val settingsActive = settingsInstalled && "com.android.settings" !in state.disabledSystemApps
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(
+                                    onClick = { model.launch(selected, "com.android.settings") },
+                                    enabled = enabled && settingsActive,
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("설정 열기") }
+                                FilledTonalButton(
+                                    onClick = { model.launch(selected, "com.android.vending") },
+                                    enabled = enabled && playStoreActive,
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("PlayStore 열기") }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(
+                                    onClick = { model.setSystemAppEnabled(selected, "com.android.settings", !settingsActive) },
+                                    enabled = enabled && settingsInstalled,
+                                ) { Text(if (settingsActive) "설정 비활성화" else "설정 활성화") }
+                                OutlinedButton(
+                                    onClick = { confirm(Confirmation("PlayStore 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installPlayStore(selected) }) },
+                                    enabled = enabled,
+                                ) { Text("PlayStore 설치") }
+                                OutlinedButton(
+                                    onClick = {
+                                        val extra = if (state.deviceOptimizations.isNotEmpty()) "\n기기별 최적화: " + state.deviceOptimizations.joinToString(", ") else ""
+                                        confirm(Confirmation("프로필 최적화", "사용자 ${selected}에서 메모리를 많이 사용하는 불필요한 백그라운드 앱(as, wellbeing, tts, turbo 등)을 비활성화하고 기기별 최적화를 함께 적용합니다.$extra") { model.optimizeProfile(selected) })
+                                    },
+                                    enabled = enabled,
+                                ) { Text("프로필 최적화") }
+                            }
+                        }
                     }
                     OutlinedButton(onClick = model::refresh, enabled = !state.loading) { Text("앱 목록 새로고침") }
                     OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), label = { Text("앱 이름 또는 패키지 검색") }, singleLine = true)
@@ -438,7 +464,14 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (installed) {
+                                val hiddenInLauncher = app.packageName in state.hiddenLauncherPackages
                                 TextButton(onClick = { model.launch(selected, app.packageName) }, enabled = enabled) { Text("열기") }
+                                if (state.badgeLauncher != null) {
+                                    TextButton(
+                                        onClick = { model.setLauncherPackageHidden(selected, app.packageName, !hiddenInLauncher) },
+                                        enabled = enabled,
+                                    ) { Text(if (hiddenInLauncher) "보이기" else "숨기기") }
+                                }
                                 TextButton(onClick = { confirm(Confirmation("복제 앱 삭제", "사용자 ${selected}의 ${app.label} 데이터가 삭제될 수 있습니다.") { model.uninstall(selected, app.packageName) }) }, enabled = enabled) { Text("제거") }
                             } else TextButton(onClick = { model.install(selected, app.packageName) }, enabled = enabled) { Text("복제") }
                         }
@@ -665,6 +698,26 @@ private fun LimitsScreen(state: CloneManagerUiState, model: CloneManagerViewMode
                     androidx.compose.material3.Switch(
                         checked = state.hideLauncherSettings,
                         onCheckedChange = model::setHideLauncherSettings,
+                        enabled = enabled && state.badgeLauncher != null,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("런처에서 PlayStore 숨기기", style = MaterialTheme.typography.titleMedium)
+                        val hint = if (state.badgeLauncher != null) {
+                            "런처에서 클론 프로필의 PlayStore 앱을 숨깁니다."
+                        } else {
+                            "Xposed 모듈이 활성화되어 있어야 사용할 수 있습니다."
+                        }
+                        Text(hint, style = MaterialTheme.typography.bodySmall)
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = state.hideLauncherPlayStore,
+                        onCheckedChange = model::setHideLauncherPlayStore,
                         enabled = enabled && state.badgeLauncher != null,
                     )
                 }

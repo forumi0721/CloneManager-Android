@@ -27,6 +27,14 @@ class BadgeProvider : ContentProvider() {
         if (method == "hide_launcher_settings" && trustedLauncher) {
             return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideLauncherSettings()) }
         }
+        if (method == "hide_launcher_playstore" && trustedLauncher) {
+            return Bundle().apply { putBoolean("hide", BadgeStore(ctx).isHideLauncherPlayStore()) }
+        }
+        if (method == "hidden_launcher_packages" && trustedLauncher) {
+            val id = extras?.getInt("id", -1) ?: -1
+            if (id <= 0) return Bundle.EMPTY
+            return Bundle().apply { putStringArrayList("packages", ArrayList(BadgeStore(ctx).hiddenLauncherPackages(id))) }
+        }
         if (method == "merge_launcher_work_tab" && trustedLauncher) {
             return Bundle().apply { putBoolean("merge", BadgeStore(ctx).isMergeLauncherWorkTab()) }
         }
