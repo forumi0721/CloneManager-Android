@@ -110,6 +110,27 @@ fun CloneManagerScreen(state: CloneManagerUiState, model: CloneManagerViewModel)
         }
     }
     LaunchedEffect(Unit) { if (state.rootStatus == "확인 전") model.refresh() }
+    state.launchAlert?.let { alert ->
+        AlertDialog(
+            onDismissRequest = model::dismissLaunchAlert,
+            title = { Text(alert.title) },
+            text = { Text(alert.message) },
+            confirmButton = {
+                if (alert.startProfileId != null) {
+                    TextButton(onClick = {
+                        val id = alert.startProfileId
+                        model.dismissLaunchAlert()
+                        model.start(id)
+                    }) { Text("사용자 시작") }
+                } else {
+                    TextButton(onClick = model::dismissLaunchAlert) { Text("확인") }
+                }
+            },
+            dismissButton = if (alert.startProfileId != null) {
+                { TextButton(onClick = model::dismissLaunchAlert) { Text("닫기") } }
+            } else null,
+        )
+    }
     AppUpdateMenuDialog(
         visible = showUpdateDialog,
         onDismiss = { showUpdateDialog = false },
@@ -370,7 +391,8 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                 } else {
                     Text("사용자 $selected · ${if (managed) "관리 중" else "읽기 전용"}")
                     if (!managed) Text("앱을 변경하려면 사용자 화면에서 관리 대상으로 가져오세요.")
-                    val playStoreActive = "com.android.vending" in state.profileAllPackages && "com.android.vending" !in state.disabledSystemApps
+                    val playStoreInstalled = "com.android.vending" in state.profileAllPackages
+                    val playStoreActive = playStoreInstalled && "com.android.vending" !in state.disabledSystemApps
                     val settingsInstalled = "com.android.settings" in state.profileAllPackages
                     val settingsActive = settingsInstalled && "com.android.settings" !in state.disabledSystemApps
                     Card(Modifier.fillMaxWidth()) {
@@ -392,10 +414,27 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                                     onClick = { model.setSystemAppEnabled(selected, "com.android.settings", !settingsActive) },
                                     enabled = enabled && settingsInstalled,
                                 ) { Text(if (settingsActive) "설정 비활성화" else "설정 활성화") }
-                                OutlinedButton(
-                                    onClick = { confirm(Confirmation("PlayStore 설치", "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.") { model.installPlayStore(selected) }) },
-                                    enabled = enabled,
-                                ) { Text("PlayStore 설치") }
+                                when {
+                                    !playStoreInstalled -> OutlinedButton(
+                                        onClick = {
+                                            confirm(
+                                                Confirmation(
+                                                    "PlayStore 설치",
+                                                    "Google Play 서비스, Play 스토어, Google Services Framework를 사용자 ${selected}에 설치하고 비활성화된 필수 시스템 앱을 활성화합니다. 로그인과 알림 작동은 별도로 확인해야 합니다.",
+                                                ) { model.installPlayStore(selected) },
+                                            )
+                                        },
+                                        enabled = enabled,
+                                    ) { Text("PlayStore 설치") }
+                                    playStoreActive -> OutlinedButton(
+                                        onClick = { model.setSystemAppEnabled(selected, "com.android.vending", false) },
+                                        enabled = enabled,
+                                    ) { Text("PlayStore 비활성화") }
+                                    else -> OutlinedButton(
+                                        onClick = { model.setSystemAppEnabled(selected, "com.android.vending", true) },
+                                        enabled = enabled,
+                                    ) { Text("PlayStore 활성화") }
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         val extra = if (state.deviceOptimizations.isNotEmpty()) "\n기기별 최적화: " + state.deviceOptimizations.joinToString(", ") else ""
@@ -403,6 +442,19 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                                     },
                                     enabled = enabled,
                                 ) { Text("프로필 최적화") }
+                                if (playStoreInstalled) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            confirm(
+                                                Confirmation(
+                                                    "구글 초기화",
+                                                    "사용자 ${selected}의 Play Store와 Google Play 서비스 데이터를 초기화해 Google 계정을 로그아웃합니다. 0번 사용자 계정에는 영향을 주지 않습니다.",
+                                                ) { model.resetPlayStore(selected) },
+                                            )
+                                        },
+                                        enabled = enabled,
+                                    ) { Text("구글 초기화") }
+                                }
                             }
                         }
                     }
@@ -465,12 +517,14 @@ private fun AppsScreen(state: CloneManagerUiState, model: CloneManagerViewModel,
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (installed) {
                                 val hiddenInLauncher = app.packageName in state.hiddenLauncherPackages
-                                TextButton(onClick = { model.launch(selected, app.packageName) }, enabled = enabled) { Text("열기") }
-                                if (state.badgeLauncher != null) {
-                                    TextButton(
-                                        onClick = { model.setLauncherPackageHidden(selected, app.packageName, !hiddenInLauncher) },
-                                        enabled = enabled,
-                                    ) { Text(if (hiddenInLauncher) "보이기" else "숨기기") }
+                                if (app.hasLaunchActivity) {
+                                    TextButton(onClick = { model.launch(selected, app.packageName) }, enabled = enabled) { Text("열기") }
+                                    if (state.badgeLauncher != null) {
+                                        TextButton(
+                                            onClick = { model.setLauncherPackageHidden(selected, app.packageName, !hiddenInLauncher) },
+                                            enabled = enabled,
+                                        ) { Text(if (hiddenInLauncher) "보이기" else "숨기기") }
+                                    }
                                 }
                                 TextButton(onClick = { confirm(Confirmation("복제 앱 삭제", "사용자 ${selected}의 ${app.label} 데이터가 삭제될 수 있습니다.") { model.uninstall(selected, app.packageName) }) }, enabled = enabled) { Text("제거") }
                             } else TextButton(onClick = { model.install(selected, app.packageName) }, enabled = enabled) { Text("복제") }

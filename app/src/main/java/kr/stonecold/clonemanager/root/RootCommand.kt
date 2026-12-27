@@ -27,6 +27,7 @@ sealed interface RootCommand {
     data class StopUser(val userId: Int) : RootCommand
     data class LaunchPackage(val userId: Int, val packageName: String) : RootCommand
     data class RemovePackage(val userId: Int, val packageName: String) : RootCommand
+    data class ClearPackageData(val userId: Int, val packageName: String) : RootCommand
     data class CompileOverlay(val directory: File, val cacheRoot: File) : RootCommand
     data class InspectOverlay(val directory: File, val cacheRoot: File) : RootCommand
     data class ListUserApps(val userId: Int) : RootCommand
@@ -118,6 +119,7 @@ elif [ "${'$'}removed_pending" != true ]; then echo 'Module not found'; exit 1; 
     is RootCommand.StopUser -> "am stop-user -w -f ${validProfile(userId)}"
     is RootCommand.LaunchPackage -> "am start -W --user ${validProfile(userId)} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p ${validPackage(packageName)}"
     is RootCommand.RemovePackage -> "pm uninstall --user ${validProfile(userId)} ${validPackage(packageName)}"
+    is RootCommand.ClearPackageData -> "pm clear --user ${validProfile(userId)} ${validPackage(packageName)}"
     is RootCommand.CompileOverlay -> compileOverlay(directory, cacheRoot)
     is RootCommand.InspectOverlay -> inspectOverlay(directory, cacheRoot)
     is RootCommand.ListUserApps -> "pm list packages -3 --user ${validUser(userId)}"

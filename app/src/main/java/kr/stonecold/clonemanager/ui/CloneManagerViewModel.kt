@@ -33,7 +33,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-data class AppEntry(val packageName: String, val label: String, val protected: Boolean = false, val apkPath: String? = null)
+data class AppEntry(
+    val packageName: String,
+    val label: String,
+    val protected: Boolean = false,
+    val apkPath: String? = null,
+    val hasLaunchActivity: Boolean = true,
+)
+
+data class LaunchAlert(
+    val title: String,
+    val message: String,
+    val startProfileId: Int? = null,
+)
 
 data class BulkProgress(
     val total: Int,
@@ -114,6 +126,7 @@ data class CloneManagerUiState(
     val hiddenLauncherPackages: Set<String> = emptySet(),
     val systemApps: List<AppEntry> = emptyList(),
     val disabledSystemApps: Set<String> = emptySet(),
+    val launchAlert: LaunchAlert? = null,
     val maxUsers: Int? = null,
     val maxRunning: Int? = null,
     val cloneLimit: Int? = null,
@@ -206,7 +219,8 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
                         packageManager.getApplicationInfo(name, 0)
                     }.loadLabel(packageManager).toString()
                 } catch (_: PackageManager.NameNotFoundException) { name }
-                AppEntry(name, label)
+                val hasLaunch = packageManager.getLaunchIntentForPackage(name) != null
+                AppEntry(name, label, hasLaunchActivity = hasLaunch)
             }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
         }
         val settingsHideSupported = withContext(Dispatchers.IO) {
@@ -468,7 +482,46 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(message = "$pkg 복제 및 사용자 시작 완료")
     }
     fun uninstall(id: Int, pkg: String) = operation { repository.uninstall(id, pkg); reload(); mutableState.value = mutableState.value.copy(message = "$pkg 제거 완료") }
-    fun launch(id: Int, pkg: String) = operation { repository.launch(id, pkg) }
+    fun resetPlayStore(id: Int) = operation {
+        repository.resetPlayStore(id)
+        reload()
+        mutableState.value = mutableState.value.copy(message = "사용자 $id PlayStore 및 Google 계정을 초기화했습니다.")
+    }
+    fun dismissLaunchAlert() {
+        mutableState.value = mutableState.value.copy(launchAlert = null)
+    }
+
+    fun launch(id: Int, pkg: String) = operation {
+        val profile = repository.list().firstOrNull { it.id == id }
+        if (profile == null) {
+            mutableState.value = mutableState.value.copy(
+                launchAlert = LaunchAlert("실행 불가", "사용자 $id 정보를 찾을 수 없습니다."),
+            )
+            return@operation
+        }
+        if (!profile.running) {
+            mutableState.value = mutableState.value.copy(
+                launchAlert = LaunchAlert(
+                    title = "사용자 비활성화 상태",
+                    message = "사용자 ${profile.name} (ID $id)가 실행 중이 아닙니다(비활성화 또는 대기 상태). 사용자를 시작한 뒤 다시 시도하세요.",
+                    startProfileId = id,
+                ),
+            )
+            return@operation
+        }
+        try {
+            repository.launch(id, pkg)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            mutableState.value = mutableState.value.copy(
+                launchAlert = LaunchAlert(
+                    title = "앱을 실행할 수 없습니다",
+                    message = e.message ?: "실행에 실패했습니다.",
+                ),
+            )
+        }
+    }
     fun installLimits(total: Int, running: Int, clones: Int) = operation {
         check(mutableState.value.rootStatus == "사용 가능") { "먼저 root와 사용자 상태를 확인하세요." }
         val profiles = repository.list()

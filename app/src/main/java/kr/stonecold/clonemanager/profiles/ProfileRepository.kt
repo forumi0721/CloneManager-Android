@@ -123,4 +123,9 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
         val output = execute(RootCommand.LaunchPackage(id, name))
         check(output.lineSequence().any { it.trim() == "Status: ok" }) { output.ifBlank { "앱 실행을 확인할 수 없습니다." } }
     }
+    suspend fun resetPlayStore(id: Int) {
+        requireManaged(id)
+        execute(RootCommand.ClearPackageData(id, "com.google.android.gms"))
+        execute(RootCommand.ClearPackageData(id, "com.android.vending"))
+    }
 }
