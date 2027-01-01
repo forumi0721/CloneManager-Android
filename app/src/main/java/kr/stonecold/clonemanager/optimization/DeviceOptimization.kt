@@ -2,6 +2,8 @@ package kr.stonecold.clonemanager.optimization
 
 import kr.stonecold.clonemanager.root.RootCommand
 
+const val POCO_AUTO_INSTALLS_PACKAGE = "android.autoinstalls.config.Xiaomi.beryllium"
+
 data class DeviceOptimization(val description: String, val command: (Int) -> RootCommand)
 
 fun deviceOptimizations(manufacturer: String, model: String): List<DeviceOptimization> =

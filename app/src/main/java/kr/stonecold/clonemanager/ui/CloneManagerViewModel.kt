@@ -65,10 +65,12 @@ data class BulkProgress(
 private val corePackages = setOf("com.google.android.cellbroadcastreceiver", "com.android.cellbroadcastreceiver", "android", "com.android.systemui", "com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.inputmethod.latin")
 
 private val profileOptimizationDisablePackages = listOf(
+    kr.stonecold.clonemanager.optimization.POCO_AUTO_INSTALLS_PACKAGE,
     "com.google.android.as",
     "com.google.android.as.oss",
     "com.google.android.apps.wellbeing",
     "com.google.android.tts",
+    "com.google.android.soundpicker",
     "com.google.android.apps.turbo",
     "com.google.android.partnersetup",
     "com.google.android.syncadapters.calendar",
@@ -80,6 +82,7 @@ private val profileOptimizationDisablePackages = listOf(
     "com.android.dreams.basic",
     "com.android.dreams.phototable",
     "com.android.printspooler",
+    "com.android.printservice.recommendation",
     "com.android.bips",
     "com.google.android.setupwizard",
     "com.google.android.apps.carrier.carrierwifi",
@@ -578,7 +581,9 @@ class CloneManagerViewModel(application: Application) : AndroidViewModel(applica
         mutableState.value = mutableState.value.copy(message = (installResults + enableResults).joinToString("\n"))
     }
     fun optimizeProfile(id: Int) = operation {
-        val installed = repository.systemPackages(id).toSet()
+        val installed = repository.systemPackages(id) + repository.packages(id).filter {
+            it == kr.stonecold.clonemanager.optimization.POCO_AUTO_INSTALLS_PACKAGE
+        }
         val disabled = repository.disabledPackages(id)
         val candidates = profileOptimizationDisablePackages +
             kr.stonecold.clonemanager.optimization.deviceOptimizationDisablePackages(Build.MANUFACTURER, Build.MODEL)

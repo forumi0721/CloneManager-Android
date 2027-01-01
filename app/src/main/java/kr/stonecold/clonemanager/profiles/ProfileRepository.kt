@@ -79,8 +79,10 @@ class ProfileRepository(private val root: RootRunner, private val owned: Identit
 
     suspend fun setPackageEnabled(id: Int, name: String, enabled: Boolean) {
         requireManaged(id)
-        val allowed = name in systemPackages(id) || (name == "kr.stonecold.clonemanager" && name in packages(id))
-        check(allowed) { "설치된 시스템 앱 또는 CloneManager가 아닙니다." }
+        val allowedUserPackage = name == "kr.stonecold.clonemanager" ||
+            name == kr.stonecold.clonemanager.optimization.POCO_AUTO_INSTALLS_PACKAGE
+        val allowed = name in systemPackages(id) || (allowedUserPackage && name in packages(id))
+        check(allowed) { "허용된 설치 앱이 아닙니다." }
         execute(RootCommand.SetPackageEnabled(id, name, enabled))
         check((name in disabledPackages(id)) != enabled) { "앱 상태 변경을 확인할 수 없습니다." }
     }
