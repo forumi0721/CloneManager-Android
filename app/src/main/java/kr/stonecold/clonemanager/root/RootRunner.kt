@@ -28,7 +28,8 @@ class SuRootRunner internal constructor(
         val stdout = executor.submit<String> { readBounded(process.inputStream) }
         val stderr = executor.submit<String> { readBounded(process.errorStream) }
         try {
-            val finished = runInterruptible { process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS) }
+            val commandTimeout = if (command is RootCommand.InstallModule) maxOf(timeoutMillis, 180_000L) else timeoutMillis
+            val finished = runInterruptible { process.waitFor(commandTimeout, TimeUnit.MILLISECONDS) }
             if (!finished) {
                 RootResult(-1, "", "명령 시간이 초과되었습니다. 실제 상태를 다시 확인하세요.", true)
             } else {
